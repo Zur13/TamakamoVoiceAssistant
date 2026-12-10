@@ -226,7 +226,7 @@ input[type="range"] { accent-color: var(--teal); }
 .row-title { font-weight: 600; }
 .system-row { justify-content: flex-start; align-items: flex-start; }
 .advice { margin-top: 0.2rem; font-size: 0.9rem; }
-.badge { flex: none; font-size: 0.75rem; font-weight: 600; padding: 0.18rem 0.6rem; border-radius: 999px; min-width: 4.8rem; text-align: center; }
+.badge { flex: none; white-space: nowrap; font-size: 0.75rem; font-weight: 600; padding: 0.18rem 0.6rem; border-radius: 999px; min-width: 4.8rem; text-align: center; }
 .status-ok { background: rgba(62, 230, 196, 0.14); color: var(--ok); border: 1px solid rgba(62, 230, 196, 0.35); }
 .status-warning { background: var(--warn-bg); color: #ffd76a; border: 1px solid rgba(242, 193, 78, 0.45); }
 .status-failed { background: rgba(255, 93, 115, 0.14); color: #ff9aaa; border: 1px solid rgba(255, 93, 115, 0.45); }
@@ -287,3 +287,22 @@ dialog::backdrop { background: rgba(2, 5, 18, 0.6); -webkit-backdrop-filter: blu
 .dialog-buttons .cancel { background: rgba(10, 18, 44, 0.55); color: var(--text); border-color: var(--line-strong); box-shadow: none; }
 
 * { scrollbar-width: thin; scrollbar-color: rgba(120, 146, 230, 0.4) transparent; }
+
+.filters { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 0.4rem; }
+.filters .check { margin: 0; }
+.component-table td { vertical-align: middle; }
+.component-table .name { font-weight: 600; overflow-wrap: anywhere; }
+.component-table .sub { color: var(--muted); font-size: 0.8rem; }
+.component-table .actions { display: flex; gap: 0.3rem; flex-wrap: wrap; margin-top: 0.35rem; }
+.component-table th:nth-child(2) { width: 48%; }
+.component-table td:first-child, .component-table th:first-child { width: 2rem; padding-right: 0; }
+.component-table .num { white-space: nowrap; }
+.progress { height: 6px; border-radius: 3px; background: rgba(120, 146, 230, 0.16); overflow: hidden; margin-top: 0.3rem; min-width: 7rem; }
+.progress > div { height: 100%; background: linear-gradient(90deg, var(--teal), var(--blue) 60%, var(--violet)); }
+.badge.small-badge { min-width: 0; font-size: 0.7rem; padding: 0.1rem 0.45rem; margin-left: 0.35rem; }
+.lang-row .lang-name { font-weight: 600; }
+.lang-row .row-tools select { min-width: 0; }
+.add-row select { min-width: 12rem; }
+dialog.wide { max-width: 50rem; width: calc(100% - 2rem); }
+#plan-confirm .check { margin-top: 0.6rem; }
+button.small { white-space: nowrap; }

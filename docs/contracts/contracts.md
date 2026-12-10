@@ -120,3 +120,5 @@ Admin services (`InputAdmin`, `CommandsAdmin`, `OutputAdmin`, `HistoryAdmin` and
 | `LlmAdmin` named only | `status`, `installed`, `models` (`LlmModelDetails`), `is_local`, `reasoning_warning`, `test` (`LlmTestResult`), `service_prompt`; `LlmService.provider` | The LLM page (LLM-2 … LLM-6, LLM-12); the test is an ordinary request through the service, outside history |
 | `ResponseAdmin` named only | `entries` (`ResponseEntry`), `set`, `restore`, in `core` next to `ResponseCatalog` | The Responses page writes `responses.yaml` (RSP-3); "Restore default" removes the code from it |
 | `OutputAdmin` previews | Adds `preview_response(code, language)` | "Listen" on the Responses page plays a response with that language's voice |
+| `ComponentsAdmin` named only | `components` (`ComponentInfo`), `models_dir`, `plan` / `install` (`PlanInfo`), `pause`, `resume`, `cancel`, `verify`, `delete` | The Components and Languages pages and the wizard's download step see catalog facts as plain data; `ui` never imports `components` |
+| `OutputAdmin` previews | Adds `preview_voice(voice, language)` | "Listen" next to a voice on the Languages page (LNG-6) |

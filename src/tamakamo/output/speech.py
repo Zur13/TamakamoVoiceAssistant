@@ -53,6 +53,20 @@ from tamakamo.output.cues import cue_sound
 
 log = logging.getLogger(__name__)
 
+VOICE_SAMPLES = Path(__file__).with_name("voice_samples.yaml")
+
+
+def voice_sample(language: str) -> str | None:
+    """The sample sentence for ``language`` from ``voice_samples.yaml``, None if it has none."""
+    from tamakamo.core.files import FileError, load_yaml_file
+
+    try:
+        samples = (load_yaml_file(VOICE_SAMPLES).data or {}).get("samples") or {}
+    except (FileError, OSError):
+        return None
+    text = samples.get(language)
+    return text if isinstance(text, str) and text.strip() else None
+
 OWN_NAME = ("tamakamo", "тамакамо")
 MASK_TAIL_S = 0.6
 MAX_FAILURES = 3
@@ -105,6 +119,8 @@ class _Response:
     code: str
     deferred: bool = False
     language: str | None = None  # a preview in this language; None: the primary output language
+    text: str | None = None  # a voice preview: this text ...
+    voice: str | None = None  # ... with this voice
 
 
 @dataclass
@@ -459,6 +475,13 @@ class SpeechSink:
             self._cues.append(_Cue(name, "preview"))
             self._cond.notify_all()
 
+    def preview_voice(self, voice: str, language: str) -> None:
+        """A sample sentence with ``voice`` (LNG-6), so the user hears a voice before choosing it."""
+        text = voice_sample(language) or self._responses.text("no_previous", language) or "Tamakamo"
+        with self._cond:
+            self._responses_q.append(_Response("preview", "voice_sample", False, language, text, voice))
+            self._cond.notify_all()
+
     def preview_response(self, code: str, language: str) -> None:
         """A standard response as it would sound in ``language`` (the Responses page, RSP-3)."""
         with self._cond:
@@ -474,6 +497,11 @@ class SpeechSink:
     def _play_response(self, response: _Response) -> None:
         """Delivery rules of section 4.6: words, cue or both; a cue when it cannot be spoken."""
         language = response.language or self._primary()
+        if response.text is not None and response.voice is not None:
+            cleaned = clean_text(response.text, language)
+            if cleaned:
+                self._speak(cleaned, response.voice, None)
+            return
         text = self._responses.text(response.code, language)
         mode = self._responses.mode(response.code, language)
         voice = self._voice_for(language)

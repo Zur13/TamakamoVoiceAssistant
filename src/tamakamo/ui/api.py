@@ -71,6 +71,11 @@ class UiBackends:
     """File names of the user's cue sounds (``sounds`` in the settings folder)."""
     save_user_sound: Callable[[str, bytes], str] | None = None
     """Check and keep a user WAV as a cue sound; returns its file name, raises ``ValueError``."""
+    components: Any = None
+    """``ComponentsAdmin``."""
+    commands_using: Callable[[str, str], list[tuple[str, str]]] = lambda language, kind: []
+    """Enabled commands (id, title) using the language as their ``kind`` ("data" or "output") language (LNG-5)."""
+    disable_commands: Callable[[list[str]], Any] = lambda ids: None
 
 
 def device_json(status: DeviceStatus | None) -> dict[str, Any] | None:

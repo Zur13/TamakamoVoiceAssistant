@@ -345,6 +345,50 @@ class CommandsFile:
         self.errors = []
         return []
 
+    # --- edits by the Languages page (LNG-5, LNG-9) --------------------------------------------------
+
+    def raw_records(self) -> list[dict[str, Any]]:
+        """The commands as written in the file (the version in use), for an edit and ``save``."""
+        try:
+            data = load_yaml_file(self.path).data
+        except (FileError, OSError):
+            return []
+        if not isinstance(data, Mapping) or not isinstance(data.get("commands"), list):
+            return []
+        return [copy.deepcopy(dict(r)) for r in data["commands"] if isinstance(r, Mapping)]
+
+    def add_builtin_phrases(self, shipped: Sequence[Mapping[str, Any]], language: str) -> bool:
+        """A new command language: built-in commands without phrases in it get the shipped ones at once
+        (LNG-9, CMD-17). Other commands and other languages' phrases are left alone."""
+        by_id = {r["id"]: r for r in shipped if isinstance(r.get("phrases"), Mapping) and r["phrases"].get(language)}
+        records = self.raw_records()
+        changed = False
+        for record in records:
+            if not record.get("builtin") or record.get("id") not in by_id:
+                continue
+            phrases = dict(record.get("phrases") or {})
+            if phrases.get(language):
+                continue
+            phrases[language] = list(by_id[record["id"]]["phrases"][language])
+            record["phrases"] = phrases
+            changed = True
+        return changed and not self.save(records)
+
+    def using_language(self, language: str, kind: str | None = None) -> list[tuple[str, str]]:
+        """Enabled commands (id, title) whose data language (``kind`` "data"), answer language
+        ("output") or either (None) is ``language`` (LNG-5)."""
+        fields = {"data": ("data_language",), "output": ("output_language",)}.get(kind or "", ("data_language", "output_language"))
+        return [(c.id, c.title) for c in self.current.commands
+                if c.enabled and any(getattr(c, f) == language for f in fields)]  # fmt: skip
+
+    def set_enabled(self, command_ids: Sequence[str], enabled: bool) -> list[FileError]:
+        wanted = set(command_ids)
+        records = self.raw_records()
+        for record in records:
+            if record.get("id") in wanted:
+                record["enabled"] = enabled
+        return self.save(records)
+
     def _apply(self, parsed: CommandSet, text: str | None = None) -> None:
         self.current = parsed
         self.version += 1

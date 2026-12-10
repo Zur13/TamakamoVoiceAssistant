@@ -30,6 +30,8 @@
       <a href="#general" data-section="general"><span class="i i-gear" aria-hidden="true"></span><span data-i18n="ui.page.general"></span></a>
       <a href="#audio" data-section="audio"><span class="i i-speaker" aria-hidden="true"></span><span data-i18n="ui.page.audio"></span></a>
       <a href="#wake" data-section="wake"><span class="i i-wave" aria-hidden="true"></span><span data-i18n="ui.page.wake"></span></a>
+      <a href="#languages" data-section="languages"><span class="i i-globe" aria-hidden="true"></span><span data-i18n="ui.page.languages"></span></a>
+      <a href="#components" data-section="components"><span class="i i-package" aria-hidden="true"></span><span data-i18n="ui.page.components"></span></a>
       <a href="#llm" data-section="llm"><span class="i i-sparkle" aria-hidden="true"></span><span data-i18n="ui.page.llm"></span></a>
       <a href="#responses" data-section="responses"><span class="i i-chat" aria-hidden="true"></span><span data-i18n="ui.page.responses"></span></a>
       <a href="#hotkeys" data-section="hotkeys"><span class="i i-keyboard" aria-hidden="true"></span><span data-i18n="ui.page.hotkeys"></span></a>
@@ -125,6 +127,63 @@
         <p class="hint" data-i18n="ui.wake.check_hint"></p>
         <div class="controls"><button type="button" id="check" class="secondary" data-i18n="ui.wake.check_start"></button></div>
         <p id="check-status" class="status-line" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <!-- Languages (LNG-1 ... LNG-6, LNG-13) -->
+    <section id="languages" class="panel settings-page" hidden>
+      <h2><span class="i i-globe" aria-hidden="true"></span><span data-i18n="ui.page.languages"></span></h2>
+      <div class="field">
+        <label for="lang-command" data-i18n="ui.languages.command"></label>
+        <select id="lang-command"></select>
+        <p class="hint" data-i18n="ui.languages.command_hint"></p>
+      </div>
+      <div class="field">
+        <div class="label" data-i18n="ui.languages.data"></div>
+        <ul id="lang-data" class="rows"></ul>
+        <div class="text-row add-row"><select id="lang-data-add"></select><button type="button" id="lang-data-add-button" class="secondary" data-i18n="ui.languages.add"></button></div>
+        <p class="hint" data-i18n="ui.languages.data_hint"></p>
+      </div>
+      <div class="field">
+        <div class="label" data-i18n="ui.languages.output"></div>
+        <ul id="lang-output" class="rows"></ul>
+        <div class="text-row add-row"><select id="lang-output-add"></select><button type="button" id="lang-output-add-button" class="secondary" data-i18n="ui.languages.add"></button></div>
+        <p class="hint" data-i18n="ui.languages.output_hint"></p>
+      </div>
+      <div class="field" id="script-voices-field">
+        <div class="label" data-i18n="ui.languages.script_voices"></div>
+        <div id="script-voices"></div>
+        <p class="hint" data-i18n="ui.languages.script_voices_hint"></p>
+      </div>
+      <div class="field" id="lang-missing-field" hidden>
+        <div class="label" data-i18n="ui.languages.missing"></div>
+        <ul id="lang-missing" class="rows"></ul>
+        <div class="controls"><button type="button" id="lang-download"><span class="i i-download" aria-hidden="true"></span> <span data-i18n="ui.components.review"></span></button></div>
+      </div>
+      <span id="languages-saved" class="saved" hidden data-i18n="ui.saved"></span>
+    </section>
+
+    <!-- Components (section 6.2, DL-2 ... DL-6, DL-12, INS-4, INS-5) -->
+    <section id="components" class="panel settings-page" hidden>
+      <h2><span class="i i-package" aria-hidden="true"></span><span data-i18n="ui.page.components"></span></h2>
+      <div class="field">
+        <label for="models-dir" data-i18n="ui.components.models_dir"></label>
+        <div class="text-row">
+          <input id="models-dir" type="text" autocomplete="off" spellcheck="false">
+          <button type="button" id="models-dir-save" class="secondary" data-i18n="ui.save"></button>
+        </div>
+        <p id="models-dir-info" class="hint"></p>
+      </div>
+      <div class="filters">
+        <select id="component-kind" data-i18n-label="ui.components.kind"></select>
+        <label class="check"><input type="checkbox" id="component-mine" checked> <span data-i18n="ui.components.mine"></span></label>
+      </div>
+      <div class="table-wrap"><table class="component-table"><thead><tr>
+        <th></th><th data-i18n="ui.components.name"></th><th data-i18n="ui.components.size"></th>
+        <th data-i18n="ui.components.licence"></th><th data-i18n="ui.components.state"></th>
+      </tr></thead><tbody id="component-rows"></tbody></table></div>
+      <div class="controls">
+        <button type="button" id="components-review" disabled><span class="i i-download" aria-hidden="true"></span> <span data-i18n="ui.components.review"></span></button>
       </div>
     </section>
 
@@ -263,6 +322,22 @@
       <details id="about-speexdsp" hidden><summary data-i18n="ui.about.speexdsp"></summary><pre></pre></details>
     </section>
   </main>
+
+  <dialog id="plan-dialog" class="wide">
+    <h3><span class="i i-download" aria-hidden="true"></span><span data-i18n="ui.plan.title"></span></h3>
+    <p class="hint" data-i18n="ui.plan.hint"></p>
+    <div class="table-wrap"><table><thead><tr>
+      <th data-i18n="ui.components.name"></th><th data-i18n="ui.components.size"></th>
+      <th data-i18n="ui.components.licence"></th><th data-i18n="ui.plan.host"></th>
+    </tr></thead><tbody id="plan-rows"></tbody></table></div>
+    <div id="plan-confirm"></div>
+    <p id="plan-summary" class="hint"></p>
+    <p id="plan-problem" class="warning-text" hidden></p>
+    <div class="dialog-buttons">
+      <button type="button" class="cancel" id="plan-cancel" data-i18n="ui.confirm.cancel"></button>
+      <button type="button" id="plan-download" data-i18n="ui.plan.download"></button>
+    </div>
+  </dialog>
 
   <dialog id="confirm-dialog">
     <h3 data-i18n="ui.confirm.title"></h3>

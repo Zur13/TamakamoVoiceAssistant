@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2026 Tamakamo Voice Assistant contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# A sentence per output language for "Listen" next to a voice (LNG-6); a language without one uses the
+# text of its standard response "no_previous". A language is added by data.
+version: 1
+samples:
+  en: "Hello! This is how I will answer you in English."
+  ru: "Здравствуйте! Так я буду отвечать вам по-русски."
+  de: "Hallo! So werde ich Ihnen auf Deutsch antworten."
+  it: "Ciao! Così ti risponderò in italiano."
+  es: "¡Hola! Así te responderé en español."
+  fr: "Bonjour ! Voici comment je vous répondrai en français."

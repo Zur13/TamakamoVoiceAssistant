@@ -188,6 +188,238 @@
     }
   }
 
+  // --- download review (DL-2): nothing downloads before "Download" ---------------------------------
+
+  function bytes(n) {
+    if (n === null || n === undefined) return "—";
+    if (n >= 1024 ** 3) return (n / 1024 ** 3).toFixed(1) + " GB";
+    if (n >= 1024 ** 2) return Math.round(n / 1024 ** 2) + " MB";
+    return Math.max(1, Math.round(n / 1024)) + " KB";
+  }
+
+  function licenceBadge(c) {
+    return el("span", { class: "badge small-badge " + (c.needs_confirmation ? "status-warning" : "status-ok"),
+      title: c.licence_source || "", text: (c.licence_spdx || t("license.class." + c.licence_class)) });
+  }
+
+  let plan = { ids: [], confirmed: [] };
+
+  async function reviewDownload(ids) {
+    plan = { ids, confirmed: [] };
+    await renderPlan();
+    $("plan-dialog").showModal();
+  }
+
+  async function renderPlan() {
+    const p = await api("POST", "/api/components/plan", { ids: plan.ids, confirmed: plan.confirmed });
+    $("plan-rows").replaceChildren(...p.items.map((c) => el("tr", {},
+      el("td", {}, el("div", { class: "name", text: c.id }), el("div", { class: "sub", text: t("component.kind." + c.kind) })),
+      el("td", { class: "num", text: bytes(c.download_bytes) }),
+      el("td", {}, licenceBadge(c)),
+      el("td", { class: "sub", text: c.hosts.join(", ") }))));
+    const confirm = $("plan-confirm");
+    const marked = p.items.filter((c) => c.needs_confirmation);
+    confirm.replaceChildren(...marked.map((c) => {
+      const box = el("input", { type: "checkbox" });
+      box.checked = plan.confirmed.includes(c.id);
+      box.addEventListener("change", () => {
+        plan.confirmed = box.checked ? plan.confirmed.concat(c.id) : plan.confirmed.filter((x) => x !== c.id);
+        renderPlan().catch(Tk.showError);
+      });
+      return el("label", { class: "check" }, box,
+        el("span", { text: t(c.kind === "gpu_runtime" ? "ui.plan.confirm_gpu" : "ui.plan.confirm_licence",
+          { component: c.id, licence: t("license.class." + c.licence_class) }) }));
+    }));
+    $("plan-summary").textContent = t("ui.plan.summary", { download: bytes(p.download_bytes), needed: bytes(p.needed_bytes), free: bytes(p.free_bytes) });
+    const problem = $("plan-problem");
+    const blocking = p.ok ? null : p.reason;
+    problem.hidden = !blocking || blocking === "needs_confirmation";
+    problem.textContent = blocking ? t("ui.plan.reason." + blocking) : "";
+    $("plan-download").disabled = !p.ok || p.items.length === 0;
+  }
+
+  async function startDownload() {
+    const p = await api("POST", "/api/components/install", { ids: plan.ids, confirmed: plan.confirmed });
+    if (!p.ok) {
+      $("plan-problem").hidden = false;
+      $("plan-problem").textContent = t("ui.plan.reason." + p.reason);
+      return;
+    }
+    $("plan-dialog").close();
+    await loaders[current]();
+  }
+
+  // --- Components (section 6.2) ------------------------------------------------------------------
+
+  let componentsData = null;
+  const selected = new Set();
+
+  function myLanguages() {
+    return languagesData ? new Set([languagesData.command, ...languagesData.data, ...languagesData.output]) : null;
+  }
+
+  function stateText(c) {
+    if (c.state === "downloading" && c.total) return t("component.state.downloading") + " " + Math.floor((100 * c.done) / c.total) + " %";
+    const text = t("component.state." + c.state);
+    return c.error ? text + " · " + t("component.error." + c.error) : text;
+  }
+
+  function componentRow(c) {
+    const box = el("input", { type: "checkbox", "aria-label": c.id });
+    box.checked = selected.has(c.id);
+    box.disabled = !c.available || c.state === "installed" || ["queued", "downloading", "verifying", "extracting"].includes(c.state);
+    box.addEventListener("change", () => {
+      if (box.checked) selected.add(c.id); else selected.delete(c.id);
+      $("components-review").disabled = selected.size === 0;
+    });
+    const action = (name, label, cls) => el("button", { type: "button", class: "small " + (cls || ""), text: t(label),
+      onclick: () => api("POST", "/api/components/" + encodeURIComponent(c.id) + "/" + name).then(loadComponents).catch(Tk.showError) });
+    const actions = [];
+    if (["queued", "downloading"].includes(c.state)) actions.push(action("pause", "ui.components.pause"), action("cancel", "ui.components.cancel", "danger-outline"));
+    if (c.state === "paused") actions.push(action("resume", "ui.components.resume"), action("cancel", "ui.components.cancel", "danger-outline"));
+    if (["installed", "damaged", "outdated"].includes(c.state)) {
+      actions.push(action("verify", "ui.components.verify"));
+      actions.push(el("button", { type: "button", class: "small danger-outline", text: t("ui.history.delete"),
+        onclick: () => api("DELETE", "/api/components/" + encodeURIComponent(c.id)).then(loadComponents).catch(Tk.showError) }));
+    }
+    const names = c.languages.map((code) => t("language.name." + code) === "language.name." + code ? code : t("language.name." + code));
+    let progress = null;
+    if (c.state === "downloading" && c.total) {
+      const bar = el("div", {});
+      bar.style.width = ((100 * c.done) / c.total).toFixed(1) + "%";
+      progress = el("div", { class: "progress" }, bar);
+    }
+    return el("tr", { "data-id": c.id },
+      el("td", {}, box),
+      el("td", {},
+        el("div", { class: "name" }, document.createTextNode(c.id),
+          c.recommended ? el("span", { class: "badge small-badge status-ok", text: t("ui.components.recommended") }) : null,
+          !c.verified && c.languages.length ? el("span", { class: "badge small-badge status-warning", text: t("language.not_verified") }) : null),
+        el("div", { class: "sub", text: [t("component.kind." + c.kind), names.join(", ")].filter(Boolean).join(" · ") })),
+      el("td", { class: "num", text: bytes(c.download_bytes) }),
+      el("td", {}, licenceBadge(c)),
+      el("td", {}, el("div", { class: "sub", text: stateText(c) }), progress,
+        actions.length ? el("div", { class: "actions" }, ...actions) : null));
+  }
+
+  function renderComponents() {
+    const d = componentsData;
+    const kinds = [...new Set(d.components.map((c) => c.kind))];
+    const kindSelect = $("component-kind");
+    const kind = kindSelect.value || "";
+    kindSelect.replaceChildren(el("option", { value: "", text: t("ui.components.all_kinds") }),
+      ...kinds.map((k) => el("option", { value: k, text: t("component.kind." + k) })));
+    kindSelect.value = kinds.includes(kind) ? kind : "";
+    const mine = $("component-mine").checked ? myLanguages() : null;
+    const rows = d.components.filter((c) => (!kindSelect.value || c.kind === kindSelect.value) &&
+      (!mine || c.languages.length === 0 || c.languages.some((l) => mine.has(l))));
+    $("component-rows").replaceChildren(...rows.map(componentRow));
+    $("components-review").disabled = selected.size === 0;
+    const dir = $("models-dir");
+    if (document.activeElement !== dir) dir.value = d.setting || d.models_dir;
+    $("models-dir-info").textContent = t(d.latin ? "ui.components.models_dir_info" : "ui.components.models_dir_not_latin",
+      { folder: d.models_dir, free: bytes(d.free_bytes) });
+  }
+
+  async function loadComponents() {
+    if (!languagesData) languagesData = await api("GET", "/api/languages");
+    componentsData = await api("GET", "/api/components");
+    for (const id of [...selected]) {
+      const c = componentsData.components.find((x) => x.id === id);
+      if (!c || c.state === "installed") selected.delete(id);
+    }
+    renderComponents();
+  }
+
+  function onComponent(m) {
+    if (!componentsData) return;
+    const c = componentsData.components.find((x) => x.id === m.id);
+    if (!c) return;
+    if (m.state) { c.state = m.state; c.error = m.error || null; }
+    if (m.total) { c.state = c.state === "queued" ? "downloading" : c.state; c.done = m.done; c.total = m.total; }
+    if (current === "components") {
+      const row = document.querySelector('#component-rows tr[data-id="' + CSS.escape(m.id) + '"]');
+      if (row) row.replaceWith(componentRow(c));
+    }
+    if (m.state && current === "languages") loadLanguages().catch(Tk.showError);
+  }
+
+  // --- Languages (LNG-1 ... LNG-6, LNG-13) ---------------------------------------------------------
+
+  let languagesData = null;
+
+  async function saveLanguages(change) {
+    const result = await api("PUT", "/api/languages", change);
+    if (result === null) return loadLanguages(); // cancelled
+    languagesData = result;
+    renderLanguages();
+    flash("languages-saved");
+  }
+
+  function languageRow(kind, code, index, list) {
+    const l = languagesData;
+    const option = l.options[kind].find((o) => o.code === code) || { verified: true };
+    const tools = [];
+    if (kind === "output") {
+      const voices = l.voice_options[code] || [];
+      const select = el("select", { "aria-label": t("ui.languages.voice") },
+        ...voices.map((v) => el("option", { value: v.id, text: v.id + (v.installed ? "" : " · " + t("component.state.not_installed")) })));
+      select.value = l.voices[code] || (voices[0] && voices[0].id) || "";
+      select.addEventListener("change", () => saveLanguages({ voices: { [code]: select.value } }).catch(Tk.showError));
+      const chosen = voices.find((v) => v.id === select.value);
+      tools.push(select, el("button", { type: "button", class: "small", text: t("ui.responses.listen"), disabled: !(chosen && chosen.installed),
+        onclick: () => api("POST", "/api/languages/voices/" + encodeURIComponent(select.value) + "/preview", { language: code }).catch(Tk.showError) }));
+    }
+    if (index > 0) tools.push(el("button", { type: "button", class: "small", text: t("ui.languages.make_primary"),
+      onclick: () => saveLanguages({ [kind]: [code, ...list.filter((x) => x !== code)] }).catch(Tk.showError) }));
+    if (list.length > 1) tools.push(el("button", { type: "button", class: "small danger-outline", text: t("ui.languages.remove"),
+      onclick: () => saveLanguages({ [kind]: list.filter((x) => x !== code) }).catch(Tk.showError) }));
+    return el("li", { class: "row lang-row" },
+      el("span", {}, el("span", { class: "lang-name", text: l.names[code] || code }),
+        index === 0 ? el("span", { class: "badge small-badge status-ok", text: t("ui.languages.primary") }) : null,
+        option.verified ? null : el("span", { class: "badge small-badge status-warning", text: t("language.not_verified") })),
+      el("span", { class: "row-tools" }, ...tools));
+  }
+
+  function fillAdd(select, kind, list) {
+    const rest = languagesData.options[kind].filter((o) => !list.includes(o.code));
+    select.replaceChildren(...rest.map((o) => el("option", { value: o.code, text: o.name + (o.verified ? "" : " · " + t("language.not_verified")) })));
+    select.disabled = rest.length === 0;
+    select.nextElementSibling.disabled = rest.length === 0;
+  }
+
+  function renderLanguages() {
+    const l = languagesData;
+    const command = $("lang-command");
+    command.replaceChildren(...l.options.command.map((o) => el("option", { value: o.code,
+      text: o.name + (o.verified ? "" : " · " + t("language.not_verified")) + (o.installed ? "" : " · " + t("component.state.not_installed")) })));
+    command.value = l.command;
+    $("lang-data").replaceChildren(...l.data.map((code, i) => languageRow("data", code, i, l.data)));
+    $("lang-output").replaceChildren(...l.output.map((code, i) => languageRow("output", code, i, l.output)));
+    fillAdd($("lang-data-add"), "data", l.data);
+    fillAdd($("lang-output-add"), "output", l.output);
+    const scripts = {};
+    for (const code of l.output) for (const s of l.scripts[code] || []) (scripts[s] = scripts[s] || []).push(code);
+    $("script-voices").replaceChildren(...Object.entries(scripts).map(([script, codes]) => {
+      const select = el("select", { "aria-label": t("ui.languages.script." + script) },
+        ...codes.map((code) => el("option", { value: code, text: l.names[code] || code })));
+      select.value = l.script_voices[script] || codes[0];
+      select.addEventListener("change", () =>
+        saveLanguages({ script_voices: { ...l.script_voices, [script]: select.value } }).catch(Tk.showError));
+      return el("div", { class: "range-row" }, el("span", { text: t("ui.languages.script." + script) }), select);
+    }));
+    $("script-voices-field").hidden = Object.keys(scripts).length === 0;
+    $("lang-missing-field").hidden = l.missing.length === 0;
+    $("lang-missing").replaceChildren(...l.missing.map((c) => el("li", { class: "row" },
+      el("span", {}, el("span", { class: "lang-name", text: c.id }), el("span", { class: "hint", text: " · " + t("component.kind." + c.kind) })),
+      el("span", { class: "num", text: bytes(c.download_bytes) }))));
+  }
+
+  async function loadLanguages() {
+    languagesData = await api("GET", "/api/languages");
+    renderLanguages();
+  }
+
   // --- LLM (LLM-1 ... LLM-6, LLM-12) ---------------------------------------------------------------
 
   function sizeText(bytes) {
@@ -499,7 +731,7 @@
 
   // --- sections ------------------------------------------------------------------------------------
 
-  const loaders = { general: loadGeneral, audio: loadAudio, wake: loadWake, llm: loadLlm, responses: loadResponses, hotkeys: loadHotkeys,
+  const loaders = { general: loadGeneral, audio: loadAudio, wake: loadWake, languages: loadLanguages, components: loadComponents, llm: loadLlm, responses: loadResponses, hotkeys: loadHotkeys,
     history: loadHistorySettings, log: loadLog, system: loadSystem, about: loadAbout };
 
   function show(section) {
@@ -530,6 +762,25 @@
     $("record").addEventListener("click", () => record());
     $("delete-samples").addEventListener("click", () => api("POST", "/api/wake/samples/delete_all").then(loadWake).catch(Tk.showError));
     $("check").addEventListener("click", () => check());
+    $("lang-command").addEventListener("change", (e) => saveLanguages({ command: e.target.value }).catch(Tk.showError));
+    $("lang-data-add-button").addEventListener("click", () =>
+      saveLanguages({ data: languagesData.data.concat($("lang-data-add").value) }).catch(Tk.showError));
+    $("lang-output-add-button").addEventListener("click", () =>
+      saveLanguages({ output: languagesData.output.concat($("lang-output-add").value) }).catch(Tk.showError));
+    $("lang-download").addEventListener("click", () => reviewDownload(languagesData.missing.map((c) => c.id)).catch(Tk.showError));
+    $("component-kind").addEventListener("change", () => renderComponents());
+    $("component-mine").addEventListener("change", () => renderComponents());
+    $("components-review").addEventListener("click", () => reviewDownload([...selected]).catch(Tk.showError));
+    $("models-dir-save").addEventListener("click", async () => {
+      try {
+        await api("PUT", "/api/components/models_dir", { path: $("models-dir").value });
+        $("models-dir-info").textContent = t("ui.components.models_dir_restart");
+      } catch (error) {
+        $("models-dir-info").textContent = t(error.code === "not_latin" ? "ui.components.not_latin" : "ui.components.bad_folder");
+      }
+    });
+    $("plan-cancel").addEventListener("click", () => $("plan-dialog").close());
+    $("plan-download").addEventListener("click", () => startDownload().catch(Tk.showError));
     $("llm-refresh").addEventListener("click", () => loadLlm().catch(Tk.showError));
     $("llm-address-save").addEventListener("click", () =>
       api("PUT", "/api/llm/address", { address: $("llm-address").value }).then((r) => r && renderLlm(r)).catch(Tk.showError));
@@ -563,6 +814,7 @@
       open: () => loaders[current]().catch(Tk.showError),
       level: (m) => renderLevel(m.db),
       devices: () => { if (current === "audio") loadAudio().catch(Tk.showError); },
+      component: (m) => onComponent(m),
       language: async () => {
         await Tk.loadStrings();
         await loaders[current]();

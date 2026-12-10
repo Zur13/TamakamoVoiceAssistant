@@ -80,6 +80,10 @@ class OutputAdmin(Protocol):
         """A standard response as it sounds in ``language``, with that language's voice (RSP-3)."""
         ...
 
+    def preview_voice(self, voice: str, language: str) -> None:
+        """A sample sentence in ``language`` with ``voice``, before the user chooses it (LNG-6)."""
+        ...
+
 
 class PlaybackListener(Protocol):
     """``EchoStage``; thread-safe, non-blocking, records only (section 5.2, "Playback reference")."""

@@ -46,6 +46,10 @@ class PageHub:
             "history.changed": self._on_history,
             "settings.changed": self._on_settings,
             "audio.devices_changed": lambda _: self._push_devices(),
+            "component.progress": lambda e: self._broadcast({"type": "component", "id": e.component_id,
+                                                             "done": e.done_bytes, "total": e.total_bytes}),
+            "component.state": lambda e: self._broadcast({"type": "component", "id": e.component_id,
+                                                          "state": e.state, "error": e.reason}),
         })  # fmt: skip
 
     def close(self) -> None:

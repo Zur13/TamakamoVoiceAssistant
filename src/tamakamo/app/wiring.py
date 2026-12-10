@@ -32,6 +32,8 @@ from tamakamo.contracts.events import (
     RequestFinished,
     RequestStageChanged,
     SettingsChanged,
+    CommandsChanged,
+    ComponentStateChanged,
     SpeechState,
 )
 from tamakamo.core.bus import EventBus
@@ -67,6 +69,7 @@ from tamakamo.platform.process import JobProcessRunner
 from tamakamo.platform.system import WindowsSystemProbe
 from tamakamo.platform.tray import WindowsTray
 from tamakamo.app import pages
+from tamakamo.components.admin import ComponentsAdminService
 from tamakamo.llm.admin import LlmPageAdmin
 from tamakamo.input.samples import SampleStore
 from tamakamo.ui.api import UI_LANGUAGES, UiApi, UiBackends
@@ -190,7 +193,14 @@ class App:
         self.tray: WindowsTray | None = None
         self.hotkeys: WindowsHotkeys | None = None
         self.exited = threading.Event()
+        self.ui_api: UiApi | None = None
         self._closers: list[Callable[[], None]] = []
+        self._input_lock = threading.RLock()
+        self._source: Any = None
+        self._echo: EchoStage | None = None
+        self._pipeline: Any = None
+        self._input_timer: threading.Timer | None = None
+        self._stopping = False
 
     # --- start-up -----------------------------------------------------------------------------------
 
@@ -261,6 +271,7 @@ class App:
             "platform.command": self._on_platform_command,
             "app.state": lambda e: self.tray.show_state(e.state) if self.tray else None,
             "settings.changed": self._on_settings,
+            "component.state": self._on_component_state,
         })  # fmt: skip
         if opts.hotkeys:
             self.hotkeys = WindowsHotkeys(self.bus)
@@ -346,9 +357,12 @@ class App:
             llm_admin=LlmPageAdmin(lambda: self.llm, lambda: self.llm.provider if self.llm is not None else None),
             responses=self.responses, user_sounds=lambda: pages.user_sounds(self),
             save_user_sound=lambda name, data: pages.save_user_sound(self, name, data),
+            components=ComponentsAdminService(self.components), commands_using=self.commands_file.using_language,
+            disable_commands=self._disable_commands,
         )  # fmt: skip
         api = UiApi(backends)
-        hub = PageHub(self.bus, api, level=self.voice.level if self.voice is not None else None)
+        self.ui_api = api
+        hub = PageHub(self.bus, api, level=lambda: self.voice.level() if self.voice is not None else None)
         hub.start()
         self._closers.append(hub.close)
         self.ui = UiServer(all_routes(api), hub.serve, port=self.options.ui_port)
@@ -385,6 +399,7 @@ class App:
                   ("echo", "question", "repeat", "explain", "stop")}  # fmt: skip
         self.commands_file = CommandsFile(self.paths.commands_file)
         self.commands_file.load(builtin_commands(self.builtin, language, titles))
+        self.commands_file.add_builtin_phrases(builtin_commands(self.builtin, language, titles), language)  # LNG-9
         self.scripts = ScriptsFile(self.paths.scripts_file)
         self.scripts.load()
         self.script_runner = ScriptRunner(self.process_runner)
@@ -478,11 +493,15 @@ class App:
         recognizer = vosk.create(guard, command_dirs[0])
         data = self._data_recognizer()
         engines = Engines(silero.create({}, vad_dirs[0]), silero.create({}, vad_dirs[0]), detectors, recognizer, data)
-        source = self.options.audio_source or WasapiSource(self.audio_host, lambda: get("audio.input_device", "auto"))
-        canceller = speex.create(self.paths.speexdsp_dll) if get("audio.echo_canceller", "speex") == "speex" else None
-        echo = EchoStage(source, self.clock, canceller)
-        if hasattr(self.player, "subscribe"):
-            self.player.subscribe(echo)
+        if self._source is None:  # the microphone and the echo stage live as long as the app (they are registered)
+            self._source = self.options.audio_source or WasapiSource(self.audio_host, lambda: get("audio.input_device", "auto"))
+            canceller = speex.create(self.paths.speexdsp_dll) if get("audio.echo_canceller", "speex") == "speex" else None
+            self._echo = EchoStage(self._source, self.clock, canceller)
+            if hasattr(self.player, "subscribe"):
+                self.player.subscribe(self._echo)
+            self._closers.append(self._stop_input)
+        source, echo = self._source, self._echo
+        assert echo is not None
         trap = list(self.builtin.get("trap_words", [])) + list(guard.get("trap_words", []) or [])
         pipeline = PhraseCommandDataPipeline(get("input.pipeline_settings", {}) or {}, engines)
         ctx = InputContext(
@@ -494,9 +513,68 @@ class App:
                                 echo_setting=lambda: str(get("audio.echo_canceller", "speex")))  # fmt: skip
         if hasattr(source, "_on_state"):
             source._on_state = self.voice.on_mic_state
+        self._pipeline = pipeline
         self.voice.start()
-        self._closers.append(self.voice.close)
-        self._closers.append(pipeline.close)
+
+    def _stop_input(self) -> None:
+        with self._input_lock:
+            voice, pipeline = self.voice, self._pipeline
+            self.voice, self._pipeline = None, None
+        if voice is not None:
+            voice.close()
+        if pipeline is not None:
+            pipeline.close()
+
+    def restart_input(self, reason: str) -> None:
+        """Build listening again with the current settings and components: a new command language
+        (section 6.7) or a listening component installed or removed (FRS-12). Models load again; the
+        microphone and the echo canceller stay."""
+        with self._input_lock:
+            if self._stopping:
+                return
+            self._stop_input()
+            try:
+                self._start_input()
+            except Exception:  # noqa: BLE001 - a model that fails to load leaves the app not configured
+                log.exception("listening could not be rebuilt")
+                self.voice = None
+            if self.ui_api is not None:
+                self.ui_api.b.input = self.voice
+        log.info("listening rebuilt (%s); listening: %s", reason, self.voice is not None)
+        if getattr(self, "app_state", None) is not None:
+            self.app_state.refresh()
+
+    def _restart_input_soon(self, reason: str, delay_s: float = 1.5) -> None:
+        """Several components installed in a row give one rebuild."""
+        with self._input_lock:
+            if self._input_timer is not None:
+                self._input_timer.cancel()
+            self._input_timer = threading.Timer(delay_s, self.restart_input, args=(reason,))
+            self._input_timer.daemon = True
+            self._input_timer.start()
+
+    def _disable_commands(self, command_ids: list[str]) -> None:
+        if not self.commands_file.set_enabled(command_ids, False):
+            self.bus.publish(CommandsChanged(self.commands_file.version))
+            log.info("%d commands disabled with their language (LNG-5)", len(command_ids))
+
+    def _change_command_language(self) -> None:
+        """LNG-9: built-in commands get the shipped phrases of the new language; listening is rebuilt
+        with that language's recogniser and trap words."""
+        get = self.settings.get
+        language = str(get("languages.command", "en"))
+        self.builtin = self._builtin_set(language)
+        titles = {cid: self.locales.text(f"command.title.{cid}", self.ui_language()) for cid in
+                  ("echo", "question", "repeat", "explain", "stop")}  # fmt: skip
+        if self.commands_file.add_builtin_phrases(builtin_commands(self.builtin, language, titles), language):
+            self.bus.publish(CommandsChanged(self.commands_file.version))
+        self.restart_input("command language")
+
+    def _on_component_state(self, event: ComponentStateChanged) -> None:
+        component = self.catalog.get(event.component_id)
+        kinds = ("vad", "command_recognizer", "wake_embedding", "wake_kws", "data_recognizer")
+        if component is not None and component.kind in kinds and event.state in ("installed", "not_installed"):
+            self._restart_input_soon(f"{component.kind} {event.state}")
 
     def _data_recognizer(self) -> Any:
         get = self.settings.get
@@ -540,6 +618,8 @@ class App:
         get = self.settings.get
         if "ui.language" in keys and self.tray is not None:
             self.tray.refresh()
+        if "languages.command" in keys:
+            threading.Thread(target=self._change_command_language, name="command-language", daemon=True).start()
         if "audio.input_device" in keys and self.voice is not None:
             self.voice.reopen()
         if "audio.output_device" in keys and hasattr(self.player, "reopen"):
@@ -577,6 +657,10 @@ class App:
 
     def stop(self) -> None:
         """Exit: everything stops, background tasks too (CMD-26)."""
+        with self._input_lock:
+            self._stopping = True
+            if self._input_timer is not None:
+                self._input_timer.cancel()
         if getattr(self, "bus", None) is not None:
             self.bus.publish(RequestCancel("exit"))
             self.bus.flush(2.0)

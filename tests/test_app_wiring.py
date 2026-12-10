@@ -228,3 +228,28 @@ def test_responses_and_cues_over_the_real_modules(tmp_path: Path) -> None:
         assert body["provider"] == "lmstudio" and body["status"]["state"] in ("available", "not_running", "not_found")
     finally:
         app.stop()
+
+
+def test_a_new_command_language_rebuilds_listening_and_adds_builtin_phrases(tmp_path: Path, caplog) -> None:  # type: ignore[no-untyped-def]
+    """LNG-9, section 6.7: the built-in commands get the shipped Russian phrases at once; listening is
+    rebuilt (here still without models, so the app stays not configured)."""
+    import logging
+
+    from tamakamo.contracts.events import ComponentStateChanged
+
+    paths = AppPaths(ROOT, tmp_path / "settings", tmp_path / "local")
+    app = App(AppOptions(paths, catalog_file=tmp_path / "none.json", models_dir=tmp_path / "models",
+                         player=FakePlayer(FakeSynth()), other_audio=NoOtherAudio(), hotkeys=False, watch_devices=False))  # fmt: skip
+    app.start()
+    try:
+        assert "ru" not in app.commands_file.current.get("echo").phrases
+        with caplog.at_level(logging.INFO, logger="tamakamo.app.wiring"):
+            assert app.settings.update({"languages.command": "ru"}) == []
+            wait_for(lambda: "ru" in app.commands_file.current.get("echo").phrases)
+            wait_for(lambda: any("listening rebuilt (command language)" in r.getMessage() for r in caplog.records))
+        assert app.commands_file.current.get("echo").phrases["en"]  # the English phrases stay
+        assert app.voice is None and app.app_state.current() == "not_configured"
+        app.bus.publish(ComponentStateChanged("vad-x", "installed"))  # not in this catalog: ignored
+        assert app._input_timer is None
+    finally:
+        app.stop()
