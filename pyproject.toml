@@ -15,14 +15,19 @@ classifiers = [
 ]
 # Runtime dependencies are pinned exactly (NFR-7); uv.lock pins the whole tree.
 dependencies = [
+    "comtypes==1.5.0",
     "ctranslate2==4.9.2",
     "faster-whisper==1.2.1",
     "numpy==2.5.5",
     "piper-tts==1.9.0",
+    "pycaw==20260927",
     "pyyaml==6.0.4",
     "sherpa-onnx==2.0.3",
     "sounddevice==0.5.6",
     "vosk==0.3.45",
+    "winrt-runtime==4.2.1",
+    "winrt-windows-foundation==4!10.0.28000.2957",
+    "winrt-windows-media-control==4!10.0.28000.2957",
 ]
 
 [project.urls]
@@ -96,7 +101,7 @@ source_modules = [
     "tamakamo.contracts", "tamakamo.core", "tamakamo.input", "tamakamo.commands", "tamakamo.history",
     "tamakamo.llm", "tamakamo.output", "tamakamo.components", "tamakamo.ui", "tamakamo.app",
 ]
-forbidden_modules = ["ctypes", "winreg", "_winapi", "msvcrt", "subprocess", "multiprocessing"]
+forbidden_modules = ["ctypes", "winreg", "_winapi", "msvcrt", "subprocess", "multiprocessing", "comtypes", "pycaw", "winrt"]
 # The rule is about direct use: app may import platform, which uses these. Feature modules cannot reach
 # them through platform anyway: the independence contract forbids importing platform.
 allow_indirect_imports = true

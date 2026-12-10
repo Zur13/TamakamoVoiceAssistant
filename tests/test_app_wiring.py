@@ -14,6 +14,25 @@ from voice_loop import FakePlayer, FakeSynth
 ROOT = Path(__file__).resolve().parents[1]
 
 
+class NoOtherAudio:
+    """Never touches the user's real audio sessions during tests."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def lower(self, mode, duck_level, app_device) -> None:  # type: ignore[no-untyped-def]
+        self.calls.append(f"lower:{mode}")
+
+    def restore(self) -> None:
+        self.calls.append("restore")
+
+    def recover(self) -> None:
+        self.calls.append("recover")
+
+    def last_error(self) -> None:
+        return None
+
+
 def wait_for(predicate, timeout: float = 10.0) -> None:  # type: ignore[no-untyped-def]
     end = time.monotonic() + timeout
     while time.monotonic() < end and not predicate():
@@ -24,7 +43,7 @@ def wait_for(predicate, timeout: float = 10.0) -> None:  # type: ignore[no-untyp
 def test_without_the_minimum_the_app_is_not_configured_and_text_still_works(tmp_path: Path) -> None:
     paths = AppPaths(ROOT, tmp_path / "settings", tmp_path / "local")
     app = App(AppOptions(paths, catalog_file=tmp_path / "none.json", models_dir=tmp_path / "models",
-                         player=FakePlayer(FakeSynth()), hotkeys=False, watch_devices=False))  # fmt: skip
+                         player=FakePlayer(FakeSynth()), other_audio=NoOtherAudio(), hotkeys=False, watch_devices=False))  # fmt: skip
     app.start()
     try:
         assert app.voice is None

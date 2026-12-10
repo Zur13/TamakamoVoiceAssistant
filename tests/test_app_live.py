@@ -28,6 +28,25 @@ from tamakamo.core.paths import AppPaths
 from tamakamo.input.sources import FileSource, read_wav
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+class NoOtherAudio:
+    """Never touches the user's real audio sessions during tests."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def lower(self, mode, duck_level, app_device) -> None:  # type: ignore[no-untyped-def]
+        self.calls.append(f"lower:{mode}")
+
+    def restore(self) -> None:
+        self.calls.append("restore")
+
+    def recover(self) -> None:
+        self.calls.append("recover")
+
+    def last_error(self) -> None:
+        return None
 RATE = 16000
 
 
@@ -113,7 +132,7 @@ def test_echo_end_to_end(language: str, tmp_path: Path) -> None:
 
     player = RecordingPlayer()
     app = App(AppOptions(paths, catalog_file=root / "catalog.json", models_dir=models, models=locate,
-                         audio_source=None, player=player, hotkeys=False, watch_devices=False))  # fmt: skip
+                         audio_source=None, player=player, other_audio=NoOtherAudio(), hotkeys=False, watch_devices=False))  # fmt: skip
 
     # The session: the recorded wake phrase, the command and the data in the Piper voice.
     from tamakamo.components.catalog import load_catalog

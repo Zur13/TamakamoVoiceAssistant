@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from tamakamo.app.ducking import DuckingDriver
 from tamakamo.commands.actions import ActionRegistry, BuiltinActions, LlmEnvironment
 from tamakamo.commands.dispatcher import Dispatcher
 from tamakamo.commands.records import CommandRecord, CommandsFile, builtin_commands
@@ -58,6 +59,7 @@ from tamakamo.output.providers.piper import PiperSynthesizer, voice_from_setting
 from tamakamo.output.speech import SpeechSink
 from tamakamo.platform.audiohost import DeviceWatcher, PortAudioHost
 from tamakamo.platform.hotkeys import WindowsHotkeys
+from tamakamo.platform.otheraudio import SystemOtherAudio
 from tamakamo.platform.process import JobProcessRunner
 from tamakamo.platform.system import WindowsSystemProbe
 
@@ -75,6 +77,7 @@ class AppOptions:
     models: ModelLocator | None = None
     audio_source: Any = None
     player: Any = None
+    other_audio: Any = None
     hotkeys: bool = True
     watch_devices: bool = True
     extra: dict[str, Any] = field(default_factory=dict)
@@ -205,6 +208,11 @@ class App:
         self._closers.append(self.components.close)
         self.models: ModelLocator = opts.models or catalog_locator(self.catalog, self.components)
 
+        # Volumes a crash left lowered come back first (section 6.1 step 4).
+        self.other_audio = opts.other_audio or SystemOtherAudio(paths.ducking_file)
+        self.other_audio.recover()
+        if opts.other_audio is None:
+            self._closers.append(self.other_audio.close)
         self.process_runner = JobProcessRunner()
         self.system = WindowsSystemProbe(lambda: models_dir)
         self.audio_host = PortAudioHost(self.bus)
@@ -225,6 +233,9 @@ class App:
 
         self.app_state = AppStateTracker(self.bus, configured=lambda: self.voice is not None)
         self.app_state.start()
+        self.ducking = DuckingDriver(self.bus, self.other_audio, get, self._app_output_device)
+        self.ducking.start()
+        self._closers.append(self.ducking.close)
         self.bus.subscribe("app", {"platform.command": self._on_platform_command})
         if opts.hotkeys:
             self.hotkeys = WindowsHotkeys(self.bus)
@@ -307,6 +318,14 @@ class App:
     def _voice_for(self, language: str) -> str | None:
         voices = self.settings.get("output.voices", {}) or {}
         return voice_from_setting(voices.get(language)) if language in voices else None
+
+    def _app_output_device(self) -> str | None:
+        """The endpoint the player uses if it is not the Windows default output device (section 6.14)."""
+        try:
+            status = self.player.device()
+        except Exception:  # noqa: BLE001 - no device yet
+            return None
+        return None if status.follows_default or status.missing or not status.name else status.name
 
     def _start_output(self) -> None:
         get = self.settings.get

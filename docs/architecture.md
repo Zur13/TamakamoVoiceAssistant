@@ -1311,6 +1311,7 @@ GPL-3.0-or-later (D4, A7), fixed before the first external contribution. `LICENS
 | speexdsp 1.2.1 | BSD-3-Clause; sources and archive SHA-256 in `third_party/speexdsp/`; text reproduced |
 | Piper voices | Per voice, from its `MODEL_CARD`; identity is revision plus hash |
 | cuBLAS 12 | NVIDIA terms (`custom`); downloaded by the user, not distributed |
+| pycaw, comtypes, pywinrt (`winrt-*`) | MIT; Core Audio sessions and the media transport controls for other apps' sound, used only in `platform` (V17) |
 
 Release rule: dependencies with unknown or incompatible licences stay out of the installer, checked before each release (REL-6) and automatically in the build (REL-7). `THIRD_PARTY_NOTICES` and the About page list the licences, the speexdsp text and the model attributions (REL-5).
 
