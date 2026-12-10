@@ -6,17 +6,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Tamakamo</title>
-  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/icons.css">
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/common.js" defer></script>
   <script src="/static/main.js" defer></script>
 </head>
 <body data-title-key="ui.nav.main">
   <header class="topbar">
-    <div class="brand"><img src="/static/icon.svg" alt="" width="22" height="22"><span data-i18n="ui.main.title">Tamakamo</span></div>
-    <nav><a data-page="/settings" data-i18n="ui.nav.settings">Settings</a></nav>
+    <a class="brand" data-page="/">
+      <img class="brand-logo" src="/static/logo.svg" alt="">
+      <span class="brand-divider" aria-hidden="true"></span>
+      <span class="brand-text"><span class="brand-name">Tamakamo</span><span class="brand-sub" data-i18n="ui.brand.subtitle">Voice Assistant</span></span>
+    </a>
+    <nav><a class="nav-button" data-page="/settings"><span class="i i-gear" aria-hidden="true"></span><span data-i18n="ui.nav.settings"></span></a></nav>
   </header>
-  <div id="connection" class="banner warn" hidden data-i18n="ui.connection_lost"></div>
+  <div id="connection" class="banner warn" hidden role="status"><span class="i i-warning" aria-hidden="true"></span><span class="grow" data-i18n="ui.connection_lost"></span><span class="spinner" aria-hidden="true"></span></div>
   <div id="error" class="banner error" hidden></div>
   <p id="no-token" class="notice" hidden data-i18n="ui.no_token"></p>
 
@@ -53,7 +58,7 @@
     </section>
 
     <section class="panel tasks-panel">
-      <h2 data-i18n="ui.tasks"></h2>
+      <h2><span class="i i-list" aria-hidden="true"></span><span data-i18n="ui.tasks"></span></h2>
       <ul id="tasks" class="tasks"></ul>
       <p id="no-tasks" class="muted" data-i18n="ui.tasks.none"></p>
     </section>
@@ -61,7 +66,7 @@
 
     <section class="panel history-panel">
       <div class="history-head">
-        <h2 data-i18n="ui.history"></h2>
+        <h2><span class="i i-history" aria-hidden="true"></span><span data-i18n="ui.history"></span></h2>
         <form id="search-form" class="search" role="search">
           <input id="search" type="search" data-i18n-placeholder="ui.history.search" data-i18n-label="ui.history.search">
           <button type="submit" data-i18n="ui.history.search_go"></button>

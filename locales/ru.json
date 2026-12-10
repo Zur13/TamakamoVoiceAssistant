@@ -115,6 +115,7 @@
     "response.code.not_spoken": "Блок кода или таблица показаны, а не прочитаны вслух.",
 
     "ui.main.title": "Tamakamo",
+    "ui.brand.subtitle": "Голосовой ассистент",
     "ui.nav.main": "Главный экран",
     "ui.nav.settings": "Настройки",
     "ui.no_token": "Откройте эту страницу из значка Tamakamo в области уведомлений.",

@@ -166,7 +166,10 @@ class Rig:
         raw = response.read()
         conn.close()
         kind = response.getheader("Content-Type") or ""
-        return response.status, json.loads(raw) if kind.startswith("application/json") else raw.decode("utf-8"), response
+        if kind.startswith("application/json"):
+            return response.status, json.loads(raw), response
+        text = kind.startswith(("text/", "image/svg"))
+        return response.status, raw.decode("utf-8") if text else raw, response
 
 
 @pytest.fixture
@@ -262,6 +265,10 @@ class Client:
 
 
 def test_pages_need_no_token_but_carry_a_strict_policy(rig: Rig) -> None:
+    types = {"/static/background.png": "image/png", "/static/logo.svg": "image/svg+xml", "/static/icons.css": "text/css; charset=utf-8"}
+    for path, kind in types.items():
+        status, _, response = rig.request("GET", path, token=False)
+        assert status == 200 and response.getheader("Content-Type") == kind, path
     for path in ("/", "/settings", "/static/common.js", "/static/style.css"):
         status, body, response = rig.request("GET", path, token=False)
         assert status == 200, path

@@ -115,6 +115,7 @@
     "response.code.not_spoken": "A code block or table was shown instead of being read aloud.",
 
     "ui.main.title": "Tamakamo",
+    "ui.brand.subtitle": "Voice Assistant",
     "ui.nav.main": "Main screen",
     "ui.nav.settings": "Settings",
     "ui.no_token": "Open this page from the Tamakamo tray icon.",

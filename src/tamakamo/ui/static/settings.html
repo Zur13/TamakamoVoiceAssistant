@@ -6,37 +6,42 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Tamakamo</title>
-  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/icons.css">
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/common.js" defer></script>
   <script src="/static/settings.js" defer></script>
 </head>
 <body data-title-key="ui.settings.title">
   <header class="topbar">
-    <div class="brand"><img src="/static/icon.svg" alt="" width="22" height="22"><span data-i18n="ui.settings.title">Settings</span></div>
-    <nav><a data-page="/" data-i18n="ui.nav.main">Main screen</a></nav>
+    <a class="brand" data-page="/">
+      <img class="brand-logo" src="/static/logo.svg" alt="">
+      <span class="brand-divider" aria-hidden="true"></span>
+      <span class="brand-text"><span class="brand-name">Tamakamo</span><span class="brand-sub" data-i18n="ui.brand.subtitle">Voice Assistant</span></span>
+    </a>
+    <nav><a class="nav-button" data-page="/"><span class="i i-home" aria-hidden="true"></span><span data-i18n="ui.nav.main"></span></a></nav>
   </header>
-  <div id="connection" class="banner warn" hidden data-i18n="ui.connection_lost"></div>
+  <div id="connection" class="banner warn" hidden role="status"><span class="i i-warning" aria-hidden="true"></span><span class="grow" data-i18n="ui.connection_lost"></span><span class="spinner" aria-hidden="true"></span></div>
   <div id="error" class="banner error" hidden></div>
   <p id="no-token" class="notice" hidden data-i18n="ui.no_token"></p>
 
   <main class="settings">
-    <nav class="side-nav" id="side-nav" data-i18n-label="ui.settings.title">
-      <a href="#general" data-section="general" data-i18n="ui.page.general"></a>
-      <a href="#audio" data-section="audio" data-i18n="ui.page.audio"></a>
-      <a href="#wake" data-section="wake" data-i18n="ui.page.wake"></a>
-      <a href="#llm" data-section="llm" data-i18n="ui.page.llm"></a>
-      <a href="#responses" data-section="responses" data-i18n="ui.page.responses"></a>
-      <a href="#hotkeys" data-section="hotkeys" data-i18n="ui.page.hotkeys"></a>
-      <a href="#history" data-section="history" data-i18n="ui.page.history"></a>
-      <a href="#log" data-section="log" data-i18n="ui.page.log"></a>
-      <a href="#system" data-section="system" data-i18n="ui.page.system"></a>
-      <a href="#about" data-section="about" data-i18n="ui.page.about"></a>
+    <nav class="side-nav panel" id="side-nav" data-i18n-label="ui.settings.title">
+      <a href="#general" data-section="general"><span class="i i-gear" aria-hidden="true"></span><span data-i18n="ui.page.general"></span></a>
+      <a href="#audio" data-section="audio"><span class="i i-speaker" aria-hidden="true"></span><span data-i18n="ui.page.audio"></span></a>
+      <a href="#wake" data-section="wake"><span class="i i-wave" aria-hidden="true"></span><span data-i18n="ui.page.wake"></span></a>
+      <a href="#llm" data-section="llm"><span class="i i-sparkle" aria-hidden="true"></span><span data-i18n="ui.page.llm"></span></a>
+      <a href="#responses" data-section="responses"><span class="i i-chat" aria-hidden="true"></span><span data-i18n="ui.page.responses"></span></a>
+      <a href="#hotkeys" data-section="hotkeys"><span class="i i-keyboard" aria-hidden="true"></span><span data-i18n="ui.page.hotkeys"></span></a>
+      <a href="#history" data-section="history"><span class="i i-history" aria-hidden="true"></span><span data-i18n="ui.page.history"></span></a>
+      <a href="#log" data-section="log"><span class="i i-file" aria-hidden="true"></span><span data-i18n="ui.page.log"></span></a>
+      <a href="#system" data-section="system"><span class="i i-shield" aria-hidden="true"></span><span data-i18n="ui.page.system"></span></a>
+      <a href="#about" data-section="about"><span class="i i-info" aria-hidden="true"></span><span data-i18n="ui.page.about"></span></a>
     </nav>
 
     <!-- General (LNG-10, INS-9) -->
     <section id="general" class="panel settings-page" hidden>
-      <h2 data-i18n="ui.page.general"></h2>
+      <h2><span class="i i-gear" aria-hidden="true"></span><span data-i18n="ui.page.general"></span></h2>
       <div class="field">
         <label for="ui-language" data-i18n="ui.general.language"></label>
         <select id="ui-language"></select>
@@ -54,7 +59,7 @@
 
     <!-- Audio (FRS-3, D11, D31, RUN-13) -->
     <section id="audio" class="panel settings-page" hidden>
-      <h2 data-i18n="ui.page.audio"></h2>
+      <h2><span class="i i-speaker" aria-hidden="true"></span><span data-i18n="ui.page.audio"></span></h2>
       <div class="field">
         <label for="input-device" data-i18n="ui.audio.input"></label>
         <select id="input-device"></select>
@@ -93,7 +98,7 @@
 
     <!-- Wake phrase (FRS-7, SEC-7) -->
     <section id="wake" class="panel settings-page" hidden>
-      <h2 data-i18n="ui.page.wake"></h2>
+      <h2><span class="i i-wave" aria-hidden="true"></span><span data-i18n="ui.page.wake"></span></h2>
       <p class="hint" data-i18n="ui.wake.explain"></p>
       <p id="wake-not-listening" class="notice" hidden data-i18n="ui.wake.not_listening"></p>
       <div class="field">
@@ -125,7 +130,7 @@
 
     <!-- LLM (LLM-1 ... LLM-6, LLM-12) -->
     <section id="llm" class="panel settings-page" hidden>
-      <h2 data-i18n="ui.page.llm"></h2>
+      <h2><span class="i i-sparkle" aria-hidden="true"></span><span data-i18n="ui.page.llm"></span></h2>
       <div class="status-row llm-status">
         <span id="llm-dot" class="dot" aria-hidden="true"></span>
         <div><div id="llm-state" class="row-title"></div><div id="llm-state-hint" class="hint"></div></div>
@@ -168,7 +173,7 @@
 
     <!-- Responses and cues (RSP-3 ... RSP-6, RUN-3) -->
     <section id="responses" class="panel settings-page" hidden>
-      <h2 data-i18n="ui.page.responses"></h2>
+      <h2><span class="i i-chat" aria-hidden="true"></span><span data-i18n="ui.page.responses"></span></h2>
       <div class="field">
         <label for="response-mode" data-i18n="ui.responses.mode"></label>
         <select id="response-mode">
@@ -184,7 +189,7 @@
         <p class="hint" data-i18n="ui.responses.hint"></p>
         <div id="response-rows"></div>
       </div>
-      <h3 data-i18n="ui.cues.title"></h3>
+      <h3><span class="i i-bell" aria-hidden="true"></span><span data-i18n="ui.cues.title"></span></h3>
       <div class="range-row">
         <label for="cue-volume" data-i18n="ui.cues.volume"></label>
         <input type="range" id="cue-volume" min="0" max="100" step="5">
@@ -201,7 +206,7 @@
 
     <!-- Hotkeys (FRS-15) -->
     <section id="hotkeys" class="panel settings-page" hidden>
-      <h2 data-i18n="ui.page.hotkeys"></h2>
+      <h2><span class="i i-keyboard" aria-hidden="true"></span><span data-i18n="ui.page.hotkeys"></span></h2>
       <p class="hint" data-i18n="ui.hotkeys.hint"></p>
       <p id="hotkeys-unavailable" class="notice" hidden data-i18n="ui.hotkeys.unavailable"></p>
       <div id="hotkey-rows"></div>
@@ -211,7 +216,7 @@
 
     <!-- History (HIS-7, HIS-9) -->
     <section id="history" class="panel settings-page" hidden>
-      <h2 data-i18n="ui.page.history"></h2>
+      <h2><span class="i i-history" aria-hidden="true"></span><span data-i18n="ui.page.history"></span></h2>
       <p class="notice" data-i18n="ui.history_settings.unencrypted"></p>
       <div class="field">
         <label class="check"><input type="checkbox" id="history-enabled"> <span data-i18n="ui.history_settings.enabled"></span></label>
@@ -228,7 +233,7 @@
 
     <!-- Log (SEC-3) -->
     <section id="log" class="panel settings-page" hidden>
-      <h2 data-i18n="ui.page.log"></h2>
+      <h2><span class="i i-file" aria-hidden="true"></span><span data-i18n="ui.page.log"></span></h2>
       <p class="hint" data-i18n="ui.log.hint"></p>
       <div class="controls"><button type="button" id="log-refresh" class="secondary" data-i18n="ui.refresh"></button></div>
       <div class="table-wrap"><table class="log-table"><thead><tr>
@@ -238,7 +243,7 @@
 
     <!-- System check (FRS-2, NFR-6) -->
     <section id="system" class="panel settings-page" hidden>
-      <h2 data-i18n="ui.page.system"></h2>
+      <h2><span class="i i-shield" aria-hidden="true"></span><span data-i18n="ui.page.system"></span></h2>
       <ul id="system-items" class="rows"></ul>
       <div class="controls">
         <button type="button" id="system-refresh" class="secondary" data-i18n="ui.refresh"></button>
@@ -249,11 +254,11 @@
 
     <!-- About (REL-5) -->
     <section id="about" class="panel settings-page" hidden>
-      <h2 data-i18n="ui.page.about"></h2>
+      <h2><span class="i i-info" aria-hidden="true"></span><span data-i18n="ui.page.about"></span></h2>
       <p id="about-app"></p>
-      <h3 data-i18n="ui.about.libraries"></h3>
+      <h3><span class="i i-layers" aria-hidden="true"></span><span data-i18n="ui.about.libraries"></span></h3>
       <div class="table-wrap"><table><tbody id="about-libraries"></tbody></table></div>
-      <h3 data-i18n="ui.about.models"></h3>
+      <h3><span class="i i-mic" aria-hidden="true"></span><span data-i18n="ui.about.models"></span></h3>
       <div id="about-models"></div>
       <details id="about-speexdsp" hidden><summary data-i18n="ui.about.speexdsp"></summary><pre></pre></details>
     </section>

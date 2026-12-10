@@ -44,8 +44,9 @@ PAGES = {"/": "index.html", "/settings": "settings.html"}
 PUBLIC_API = {("GET", "/api/locales")}
 """Interface strings only: a page opened without the token can still say, in the interface language,
 where to open it from."""
-STATIC_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
-_STATIC_NAME = re.compile(r"^/static/([a-z0-9_-]+\.(?:js|css|svg))$")
+STATIC_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml",
+                ".png": "image/png"}  # fmt: skip
+_STATIC_NAME = re.compile(r"^/static/([a-z0-9_-]+\.(?:js|css|svg|png))$")
 
 
 @dataclass
