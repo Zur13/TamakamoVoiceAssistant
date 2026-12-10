@@ -19,10 +19,11 @@ const Tk = (() => {
   let language = "en";
 
   class ApiError extends Error {
-    constructor(status, code) {
+    constructor(status, code, body) {
       super(String(code));
       this.status = status;
       this.code = code;
+      this.body = body || null;
     }
   }
 
@@ -51,7 +52,7 @@ const Tk = (() => {
       const ok = await confirmDialog(json.effect);
       return ok ? api(method, path, body, json.confirm) : null;
     }
-    if (!response.ok) throw new ApiError(response.status, (json && json.error) || response.status);
+    if (!response.ok) throw new ApiError(response.status, (json && json.error) || response.status, json);
     if (json !== null) return json;
     const disposition = response.headers.get("Content-Disposition") || "";
     const match = /filename="([^"]+)"/.exec(disposition);

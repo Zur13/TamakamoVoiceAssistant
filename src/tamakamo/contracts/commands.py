@@ -129,3 +129,75 @@ class CommandsAdmin(Protocol):
     def stop_task(self, task_id: str) -> None:
         """Its Stop button: kills the process tree; the entry closes ``interrupted`` at ``script``."""
         ...
+
+
+# --- the Commands page (CMD-1 ... CMD-4, CMD-6, CMD-7, CMD-17) ----------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class PhraseFinding:
+    """A phrase rule result (CMD-3): ``level`` ``error`` refuses the save, ``warning`` only warns. Codes:
+    ``unknown_words``, ``duplicate``, ``prefix``, ``reserved``, ``repeated``, ``similar``, ``similar_word``,
+    ``single_word``, ``single_word_risky``."""
+
+    phrase: str
+    level: str
+    code: str
+    other_command: str | None = None
+    other_phrase: str | None = None
+    similarity: float | None = None
+    words: tuple[str, ...] = ()
+    strong: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class CommandSaveResult:
+    """``needs_confirmation``: ``too_many`` (over 100 enabled commands, CMD-1) or ``replace_phrases``
+    (restoring built-ins replaces the user's own phrases, CMD-17)."""
+
+    ok: bool
+    command_id: str | None = None
+    errors: tuple[str, ...] = ()
+    findings: tuple[PhraseFinding, ...] = ()
+    needs_confirmation: str | None = None
+    detail: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class PhraseMatch:
+    """Text or voice test (CMD-4): the command a phrase belongs to, and the nearest phrase of another
+    command with its similarity."""
+
+    command_id: str | None
+    phrase: str | None
+    exact: bool
+    nearest_command: str | None = None
+    nearest_phrase: str | None = None
+    nearest_similarity: float | None = None
+
+
+class CommandsEditor(Protocol):
+    """commands -> ui: the Commands page. Records are the mappings of ``commands.yaml``; every save is
+    validated as a whole file and publishes ``commands.changed`` (the recogniser reloads its phrases)."""
+
+    def listing(self) -> Mapping[str, Any]:
+        """``language``, ``commands`` (each with ``record``, ``ready``, ``single_word``), ``enabled``,
+        ``phrases``, ``trap_words`` (the language has a trap-word list, CMD-24)."""
+        ...
+
+    def check(self, record: Mapping[str, Any]) -> tuple[list[str], list[PhraseFinding]]: ...
+
+    def save(self, record: Mapping[str, Any], original_id: str | None, allow_many: bool = False) -> CommandSaveResult: ...
+
+    def delete(self, command_id: str) -> bool: ...
+
+    def set_enabled(self, command_id: str, enabled: bool, allow_many: bool = False) -> CommandSaveResult: ...
+
+    def restore_builtins(self, replace_phrases: bool) -> CommandSaveResult: ...
+
+    def match(self, text: str, matched_command: str | None = None) -> PhraseMatch: ...
+
+    def translate_drafts(self, source: str, target: str, reverse: bool, explain: bool) -> list[dict[str, Any]]:
+        """CMD-6: one or two command records from the command language's templates; phrases empty when
+        no template fits (manual input)."""
+        ...

@@ -19,7 +19,7 @@ from tamakamo.contracts.common import DeviceStatus, RequestData
 from tamakamo.contracts.components import ComponentStore
 from tamakamo.contracts.core import EventBus, ProviderRegistry
 from tamakamo.contracts.events import CommandsChanged, InputState, PowerState, RequestReceived
-from tamakamo.contracts.input import EchoStatus, PhraseBook, Request, SampleTake, WakeCheck, WakeSample
+from tamakamo.contracts.input import CommandTest, EchoStatus, PhraseBook, Request, SampleTake, WakeCheck, WakeSample
 from tamakamo.contracts.llm import LlmService
 from tamakamo.input.echo import EchoStage
 from tamakamo.input.pipeline import Engines
@@ -160,6 +160,14 @@ class VoiceInput:
             return WakeCheck(seconds, 0, {}, "not_listening")
         triggers, by_detector, reason = self._pipeline.count_triggers(seconds)
         return WakeCheck(seconds, triggers, by_detector, reason)
+
+    def test_command(self, timeout_s: float = 15.0) -> CommandTest:
+        if self._paused or self.mic in ("lost", "busy"):
+            return CommandTest(None, None, "", 0.0, "not_listening")
+        result, command_id, reason = self._pipeline.test_command(timeout_s)
+        if result is None:
+            return CommandTest(None, None, "", 0.0, reason or "no_speech")
+        return CommandTest(command_id, result.phrase, result.heard, float(result.confidence), reason)
 
     def sample_audio(self, sample_id: str) -> Any:
         """A sample's audio for a preview through the app's player (never sent to a page)."""

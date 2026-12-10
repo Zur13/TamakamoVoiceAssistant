@@ -420,6 +420,256 @@
     renderLanguages();
   }
 
+  // --- Commands (CMD-1 ... CMD-4, CMD-6, CMD-7, CMD-17) --------------------------------------------
+
+  let commandsData = null;
+  let editing = null; // {original_id, record}
+
+  function langName(code) {
+    if (!code) return "";
+    const key = "language.name." + code;
+    return t(key) === key ? code : t(key);
+  }
+
+  function findingText(f) {
+    return t("ui.commands.finding." + f.code, { phrase: f.phrase, other: f.other_phrase || "", command: f.other_command || "",
+      words: (f.words || []).join(", "), similarity: f.similarity !== null && f.similarity !== undefined ? Math.round(f.similarity * 100) + " %" : "" });
+  }
+
+  function renderFindings(list, errors, findings) {
+    list.replaceChildren(
+      ...errors.map((e) => el("li", { class: "error", text: e })),
+      ...findings.map((f) => el("li", { class: f.level, text: findingText(f) })));
+  }
+
+  function commandRow(item) {
+    const r = item.record;
+    const language = commandsData.language;
+    const phrases = ((r.phrases || {})[language]) || [];
+    const enabled = r.enabled !== false;
+    const toggle = el("button", { type: "button", class: "small", text: t(enabled ? "ui.commands.disable" : "ui.commands.enable"),
+      onclick: () => api("PUT", "/api/commands/" + encodeURIComponent(r.id) + "/enabled", { enabled: !enabled }).then(loadCommands).catch(Tk.showError) });
+    const tools = [el("button", { type: "button", class: "small", text: t("ui.commands.edit"), onclick: () => openEditor(r) }), toggle];
+    if (!r.builtin) tools.push(el("button", { type: "button", class: "small danger-outline", text: t("ui.history.delete"),
+      onclick: () => api("DELETE", "/api/commands/" + encodeURIComponent(r.id)).then(loadCommands).catch(Tk.showError) }));
+    return el("div", { class: "command-row" + (enabled ? "" : " disabled") },
+      el("div", { class: "command-head" },
+        el("strong", { text: r.title || r.id }),
+        el("span", { class: "response-code", text: r.id }),
+        r.builtin ? el("span", { class: "badge small-badge status-ok", text: t("ui.commands.builtin") }) : null,
+        !enabled ? el("span", { class: "badge small-badge", text: t("ui.commands.disabled") }) : null,
+        item.ready ? el("span", { class: "badge small-badge status-warning", title: t("ui.commands.ready." + item.ready), text: t("ui.commands.not_ready") }) : null,
+        el("span", { class: "hint", text: t("ui.commands.type." + ((r.action || {}).type || "")) }),
+        el("span", { class: "row-tools" }, ...tools)),
+      el("div", { class: "chips" }, ...(phrases.length ? phrases.map((p) =>
+        el("span", { class: "chip" + (item.single_word.includes(p) ? " single" : ""), title: item.single_word.includes(p) ? t("ui.commands.single_word") : "", text: p }))
+        : [el("span", { class: "hint", text: t("ui.commands.ready.no_phrases") })])),
+      item.ready ? el("p", { class: "hint", text: t("ui.commands.ready." + item.ready) }) : null);
+  }
+
+  function renderCommands() {
+    const d = commandsData;
+    $("commands-counts").textContent = t("ui.commands.counts", { commands: d.enabled, phrases: d.phrases, language: langName(d.language) });
+    const many = $("commands-many");
+    many.hidden = d.enabled < d.warn_from;
+    many.textContent = t(d.enabled >= d.confirm_from - 1 ? "ui.commands.too_many" : "ui.commands.many", { count: d.enabled });
+    $("commands-trap").hidden = d.trap_words;
+    $("command-rows").replaceChildren(...d.commands.map(commandRow));
+    $("test-voice").disabled = !d.voice_test;
+  }
+
+  async function loadCommands() {
+    commandsData = await api("GET", "/api/commands");
+    if (!languagesData) languagesData = await api("GET", "/api/languages");
+    renderCommands();
+  }
+
+  function fillSelect(select, options, value) {
+    select.replaceChildren(...options.map(([v, label]) => el("option", { value: v, text: label })));
+    select.value = value;
+  }
+
+  function showFor(type) {
+    document.querySelectorAll("#command-dialog .translate-only").forEach((n) => (n.hidden = type !== "llm.translate"));
+    document.querySelectorAll("#command-dialog .llm-only").forEach((n) => (n.hidden = !type.startsWith("llm.") || type === "llm.translate"));
+  }
+
+  function openEditor(record) {
+    const d = commandsData;
+    const r = JSON.parse(JSON.stringify(record || { title: "", enabled: true, phrases: {}, data: { mode: "required", language: "@primary" },
+      action: { type: "llm.answer", params: {} }, output: { speak: true, show: true } }));
+    editing = { original_id: record ? record.id : null, record: r };
+    $("command-dialog-title").textContent = record ? (r.title || r.id) : t("ui.commands.new");
+    $("cmd-title").value = r.title || "";
+    const type = (r.action || {}).type || "llm.answer";
+    fillSelect($("cmd-type"), (record ? [type] : d.types).map((v) => [v, t("ui.commands.type." + v)]), type);
+    $("cmd-type").disabled = !!record;
+    $("cmd-phrases").value = (((r.phrases || {})[d.language]) || []).join("\n");
+    const data = r.data || {};
+    $("cmd-data-mode").value = data.mode || "required";
+    const dataOpts = [["@primary", t("ui.commands.primary", { language: langName(d.data_languages[0]) })], ["none", t("ui.commands.data.none")]]
+      .concat(d.data_languages.map((c) => [c, langName(c)]));
+    fillSelect($("cmd-data-language"), dataOpts, data.language || "@primary");
+    $("cmd-max-seconds").value = data.max_seconds || "";
+    const out = r.output || {};
+    fillSelect($("cmd-answer-language"), [["", t("ui.commands.auto_answer")]].concat(d.output_languages.map((c) => [c, langName(c)])), out.language || "");
+    const params = (r.action || {}).params || {};
+    const sources = (languagesData ? languagesData.options.data.map((o) => o.code) : d.data_languages);
+    const targets = (languagesData ? languagesData.options.output.map((o) => o.code) : d.output_languages);
+    fillSelect($("cmd-from"), sources.map((c) => [c, langName(c)]), params.from || sources[0]);
+    fillSelect($("cmd-to"), targets.map((c) => [c, langName(c)]), params.to || d.language);
+    $("cmd-explain").checked = !!params.explain;
+    $("cmd-history").value = String(params.history ?? (type === "llm.explain" ? 1 : 0));
+    $("cmd-prompt").value = params.prompt || "";
+    $("cmd-speak").checked = out.speak !== false;
+    $("cmd-show").checked = out.show !== false;
+    showFor(type);
+    $("cmd-findings").replaceChildren();
+    $("command-dialog").showModal();
+  }
+
+  function collectRecord() {
+    const d = commandsData;
+    const r = editing.record;
+    const type = $("cmd-type").value;
+    r.title = $("cmd-title").value.trim() || r.id || "";
+    r.phrases = Object.assign({}, r.phrases || {}, { [d.language]: $("cmd-phrases").value.split("\n").map((p) => p.trim()).filter(Boolean) });
+    const seconds = parseFloat($("cmd-max-seconds").value);
+    r.data = { mode: $("cmd-data-mode").value, language: $("cmd-data-mode").value === "none" ? "none" : $("cmd-data-language").value };
+    if (r.data.language === "none" && r.data.mode !== "none") r.data.language = "@primary";
+    if (seconds > 0) r.data.max_seconds = seconds;
+    const params = Object.assign({}, (r.action || {}).params || {});
+    if (type === "llm.translate") {
+      Object.assign(params, { from: $("cmd-from").value, to: $("cmd-to").value, explain: $("cmd-explain").checked });
+      r.data.language = params.from;
+    } else if (type.startsWith("llm.")) {
+      params.history = parseInt($("cmd-history").value, 10);
+      if (type === "llm.explain" && params.history < 1) params.history = 1;
+    }
+    const prompt = $("cmd-prompt").value.trim();
+    if (type.startsWith("llm.") && type !== "llm.translate") { if (prompt) params.prompt = prompt; else delete params.prompt; }
+    r.action = { type, params };
+    const answer = type === "llm.translate" ? params.to : $("cmd-answer-language").value;
+    r.output = Object.assign({}, r.output || {}, { speak: $("cmd-speak").checked, show: $("cmd-show").checked });
+    if (answer) r.output.language = answer; else delete r.output.language;
+    return r;
+  }
+
+  async function checkRecord() {
+    const result = await api("POST", "/api/commands/check", { record: collectRecord() });
+    renderFindings($("cmd-findings"), result.errors, result.findings);
+  }
+
+  async function saveRecord() {
+    let result;
+    try {
+      result = await api("POST", "/api/commands/save", { record: collectRecord(), original_id: editing.original_id });
+    } catch (error) {
+      if (error.status === 422 && error.body) {
+        renderFindings($("cmd-findings"), error.body.errors.map((e) => t("ui.commands.error." + e) === "ui.commands.error." + e ? e : t("ui.commands.error." + e)),
+          error.body.findings);
+        return;
+      }
+      throw error;
+    }
+    if (result === null) return; // too many: cancelled
+    $("command-dialog").close();
+    await loadCommands();
+  }
+
+  async function testText() {
+    const r = await api("POST", "/api/commands/test/text", { text: $("test-text").value });
+    showMatch(r, null);
+  }
+
+  function showMatch(r, heard) {
+    const line = $("test-result");
+    const title = (cid) => ((commandsData.commands.find((c) => c.record.id === cid) || {}).record || {}).title || cid;
+    const parts = [];
+    if (heard !== null) parts.push(t("ui.commands.heard", { text: heard.heard || "—", confidence: Math.round((heard.confidence || 0) * 100) }));
+    parts.push(r.command_id ? t("ui.commands.matched", { command: title(r.command_id) }) : t("ui.commands.no_match"));
+    if (r.nearest_command) parts.push(t("ui.commands.nearest", { command: title(r.nearest_command), phrase: r.nearest_phrase, similarity: Math.round(r.nearest_similarity * 100) }));
+    line.className = "status-line " + (r.command_id ? "good" : "bad");
+    line.textContent = parts.join(" ");
+  }
+
+  async function testVoice() {
+    const button = $("test-voice");
+    const line = $("test-result");
+    button.disabled = true;
+    line.className = "status-line active";
+    line.textContent = t("ui.commands.say_now");
+    try {
+      const r = await api("POST", "/api/commands/test/voice");
+      if (r.reason && !r.heard) {
+        line.className = "status-line bad";
+        line.textContent = t("ui.wake.refused." + r.reason);
+      } else {
+        showMatch(r, r);
+      }
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  // --- Translate wizard (CMD-6) --------------------------------------------------------------------
+
+  let drafts = [];
+
+  async function openTranslate() {
+    if (!languagesData) languagesData = await api("GET", "/api/languages");
+    const l = languagesData;
+    fillSelect($("tr-from"), l.options.data.map((o) => [o.code, o.name]), l.options.data.find((o) => o.code !== l.command)?.code || l.command);
+    fillSelect($("tr-to"), l.options.output.map((o) => [o.code, o.name]), l.command);
+    $("tr-reverse").checked = false;
+    $("tr-explain").checked = false;
+    $("tr-drafts").replaceChildren();
+    $("tr-status").textContent = "";
+    $("tr-save").disabled = true;
+    drafts = [];
+    $("translate-dialog").showModal();
+  }
+
+  async function prepareTranslate() {
+    const r = await api("POST", "/api/commands/translate/drafts", { from: $("tr-from").value, to: $("tr-to").value,
+      reverse: $("tr-reverse").checked, explain: $("tr-explain").checked });
+    drafts = r.drafts;
+    const language = commandsData.language;
+    $("tr-drafts").replaceChildren(...drafts.map((dr, i) => {
+      const area = el("textarea", { rows: 2, class: "response-text", "aria-label": t("ui.commands.phrases") });
+      area.value = ((dr.record.phrases || {})[language] || []).join("\n");
+      const findings = el("ul", { class: "findings" });
+      renderFindings(findings, dr.errors, dr.findings);
+      area.addEventListener("change", async () => {
+        dr.record.phrases = { [language]: area.value.split("\n").map((p) => p.trim()).filter(Boolean) };
+        const check = await api("POST", "/api/commands/check", { record: dr.record });
+        renderFindings(findings, check.errors, check.findings);
+      });
+      return el("div", { class: "draft" }, el("strong", { text: dr.record.title }),
+        el("p", { class: "hint", text: area.value ? t("ui.translate.from_template") : t("ui.translate.manual") }), area, findings);
+    }));
+    $("tr-save").disabled = drafts.length === 0;
+  }
+
+  async function saveTranslate() {
+    const status = $("tr-status");
+    const existing = new Set(commandsData.commands.map((c) => c.record.id));
+    for (const dr of drafts) {
+      try {
+        await api("POST", "/api/commands/save", { record: dr.record, original_id: existing.has(dr.record.id) ? dr.record.id : null });
+      } catch (error) {
+        status.className = "status-line bad";
+        status.textContent = t("ui.translate.refused", { command: dr.record.title });
+        return;
+      }
+    }
+    $("translate-dialog").close();
+    await loadCommands();
+    const line = $("test-result");
+    line.className = "status-line good";
+    line.textContent = t("ui.translate.saved");
+  }
+
   // --- LLM (LLM-1 ... LLM-6, LLM-12) ---------------------------------------------------------------
 
   function sizeText(bytes) {
@@ -731,7 +981,7 @@
 
   // --- sections ------------------------------------------------------------------------------------
 
-  const loaders = { general: loadGeneral, audio: loadAudio, wake: loadWake, languages: loadLanguages, components: loadComponents, llm: loadLlm, responses: loadResponses, hotkeys: loadHotkeys,
+  const loaders = { general: loadGeneral, audio: loadAudio, wake: loadWake, languages: loadLanguages, components: loadComponents, commands: loadCommands, llm: loadLlm, responses: loadResponses, hotkeys: loadHotkeys,
     history: loadHistorySettings, log: loadLog, system: loadSystem, about: loadAbout };
 
   function show(section) {
@@ -780,6 +1030,19 @@
       }
     });
     $("plan-cancel").addEventListener("click", () => $("plan-dialog").close());
+    $("command-new").addEventListener("click", () => openEditor(null));
+    $("cmd-type").addEventListener("change", (e) => showFor(e.target.value));
+    $("cmd-cancel").addEventListener("click", () => $("command-dialog").close());
+    $("cmd-check").addEventListener("click", () => checkRecord().catch(Tk.showError));
+    $("cmd-save").addEventListener("click", () => saveRecord().catch(Tk.showError));
+    $("commands-restore").addEventListener("click", () => api("POST", "/api/commands/restore").then(loadCommands).catch(Tk.showError));
+    $("test-text-go").addEventListener("click", () => testText().catch(Tk.showError));
+    $("test-text").addEventListener("keydown", (e) => { if (e.key === "Enter") testText().catch(Tk.showError); });
+    $("test-voice").addEventListener("click", () => testVoice().catch(Tk.showError));
+    $("translate-open").addEventListener("click", () => openTranslate().catch(Tk.showError));
+    $("tr-prepare").addEventListener("click", () => prepareTranslate().catch(Tk.showError));
+    $("tr-cancel").addEventListener("click", () => $("translate-dialog").close());
+    $("tr-save").addEventListener("click", () => saveTranslate().catch(Tk.showError));
     $("plan-download").addEventListener("click", () => startDownload().catch(Tk.showError));
     $("llm-refresh").addEventListener("click", () => loadLlm().catch(Tk.showError));
     $("llm-address-save").addEventListener("click", () =>

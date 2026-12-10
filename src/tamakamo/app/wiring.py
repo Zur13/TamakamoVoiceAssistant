@@ -69,7 +69,9 @@ from tamakamo.platform.process import JobProcessRunner
 from tamakamo.platform.system import WindowsSystemProbe
 from tamakamo.platform.tray import WindowsTray
 from tamakamo.app import pages
+from tamakamo.commands.editor import CommandsEditorService
 from tamakamo.components.admin import ComponentsAdminService
+from tamakamo.input.phrases import VocabularyPhraseChecker
 from tamakamo.llm.admin import LlmPageAdmin
 from tamakamo.input.samples import SampleStore
 from tamakamo.ui.api import UI_LANGUAGES, UiApi, UiBackends
@@ -199,6 +201,7 @@ class App:
         self._source: Any = None
         self._echo: EchoStage | None = None
         self._pipeline: Any = None
+        self._engines: Any = None
         self._input_timer: threading.Timer | None = None
         self._stopping = False
 
@@ -358,7 +361,7 @@ class App:
             responses=self.responses, user_sounds=lambda: pages.user_sounds(self),
             save_user_sound=lambda name, data: pages.save_user_sound(self, name, data),
             components=ComponentsAdminService(self.components), commands_using=self.commands_file.using_language,
-            disable_commands=self._disable_commands,
+            disable_commands=self._disable_commands, commands_editor=self._commands_editor(),
         )  # fmt: skip
         api = UiApi(backends)
         self.ui_api = api
@@ -514,6 +517,7 @@ class App:
         if hasattr(source, "_on_state"):
             source._on_state = self.voice.on_mic_state
         self._pipeline = pipeline
+        self._engines = engines
         self.voice.start()
 
     def _stop_input(self) -> None:
@@ -552,6 +556,27 @@ class App:
             self._input_timer = threading.Timer(delay_s, self.restart_input, args=(reason,))
             self._input_timer.daemon = True
             self._input_timer.start()
+
+    def _commands_editor(self) -> CommandsEditorService:
+        """The Commands page (CMD-1 ... CMD-7); the vocabulary check uses the live command recogniser."""
+        get = self.settings.get
+
+        def recognizer(language: str) -> Any:
+            engines = self._engines
+            if self.voice is None or engines is None or language != str(get("languages.command", "en")):
+                return None
+            return engines.recognizer
+
+        def name(code: str) -> str:
+            text = self.locales.text(f"language.name.{code}", self.ui_language())
+            return code if text == f"language.name.{code}" else text
+
+        checker = VocabularyPhraseChecker(recognizer)
+        return CommandsEditorService(
+            self.commands_file, self.bus, language=lambda: str(get("languages.command", "en")),
+            builtin_set=self._builtin_set, readiness=self._readiness, vocabulary=checker.check,
+            title=lambda key, values: self.locales.text(key, self.ui_language(), **values), language_name=name,
+        )  # fmt: skip
 
     def _disable_commands(self, command_ids: list[str]) -> None:
         if not self.commands_file.set_enabled(command_ids, False):

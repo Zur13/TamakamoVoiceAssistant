@@ -312,6 +312,19 @@ class WakeCheck:
 
 
 @dataclass(frozen=True, slots=True)
+class CommandTest:
+    """Voice test of the command phrases (CMD-4): what the recogniser heard and which command's phrase
+    it took, with the confidence; nothing runs. ``reason``: ``busy``, ``not_listening``, ``no_speech``,
+    ``timeout``."""
+
+    command_id: str | None
+    phrase: str | None
+    heard: str
+    confidence: float
+    reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class EchoStatus:
     """Echo canceller on the Audio page (D11): ``setting`` speex or none; ``active`` it subtracts now;
     ``failed`` the library is missing or failed; ``delay_ms`` the canceller's delay."""
@@ -359,3 +372,7 @@ class InputAdmin(Protocol):
         ...
 
     def echo_status(self) -> EchoStatus: ...
+
+    def test_command(self, timeout_s: float = 15.0) -> CommandTest:
+        """Blocks while the user says one command phrase, without the wake phrase (CMD-4)."""
+        ...

@@ -258,6 +258,7 @@ class Client:
         raise AssertionError(f"no {kind} message")
 
     def close(self) -> None:
+        self.file.close()
         self.sock.close()
 
 
@@ -332,10 +333,14 @@ def test_the_server_binds_loopback_only_and_exclusively(rig: Rig) -> None:
 def test_websocket_needs_origin_and_the_token_protocol(rig: Rig) -> None:
     port = rig.server.port
     origin = f"http://127.0.0.1:{port}"
-    assert Client(port, f"tamakamo, token.{rig.server.token}").status == 403  # no Origin
-    assert Client(port, f"tamakamo, token.{rig.server.token}", origin="http://evil.example").status == 403
-    assert Client(port, "tamakamo, token.wrong", origin=origin).status == 403
-    assert Client(port, f"tamakamo, token.{rig.server.token}", origin=origin, host="evil.example").status == 403
+    for refused in (
+        Client(port, f"tamakamo, token.{rig.server.token}"),  # no Origin
+        Client(port, f"tamakamo, token.{rig.server.token}", origin="http://evil.example"),
+        Client(port, "tamakamo, token.wrong", origin=origin),
+        Client(port, f"tamakamo, token.{rig.server.token}", origin=origin, host="evil.example"),
+    ):
+        assert refused.status == 403 and refused.headers.get("connection") == "close"
+        refused.close()
     client = Client(port, f"tamakamo, token.{rig.server.token}", origin=origin)
     try:
         assert client.status == 101

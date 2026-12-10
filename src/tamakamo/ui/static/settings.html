@@ -32,6 +32,7 @@
       <a href="#wake" data-section="wake"><span class="i i-wave" aria-hidden="true"></span><span data-i18n="ui.page.wake"></span></a>
       <a href="#languages" data-section="languages"><span class="i i-globe" aria-hidden="true"></span><span data-i18n="ui.page.languages"></span></a>
       <a href="#components" data-section="components"><span class="i i-package" aria-hidden="true"></span><span data-i18n="ui.page.components"></span></a>
+      <a href="#commands" data-section="commands"><span class="i i-list" aria-hidden="true"></span><span data-i18n="ui.page.commands"></span></a>
       <a href="#llm" data-section="llm"><span class="i i-sparkle" aria-hidden="true"></span><span data-i18n="ui.page.llm"></span></a>
       <a href="#responses" data-section="responses"><span class="i i-chat" aria-hidden="true"></span><span data-i18n="ui.page.responses"></span></a>
       <a href="#hotkeys" data-section="hotkeys"><span class="i i-keyboard" aria-hidden="true"></span><span data-i18n="ui.page.hotkeys"></span></a>
@@ -187,6 +188,28 @@
       </div>
     </section>
 
+    <!-- Commands (CMD-1 ... CMD-4, CMD-6, CMD-7, CMD-17, CMD-24) -->
+    <section id="commands" class="panel settings-page" hidden>
+      <h2><span class="i i-list" aria-hidden="true"></span><span data-i18n="ui.page.commands"></span></h2>
+      <p id="commands-counts" class="hint"></p>
+      <p id="commands-many" class="warning-text" hidden></p>
+      <p id="commands-trap" class="warning-text" hidden data-i18n="ui.commands.no_trap_words"></p>
+      <div class="controls">
+        <button type="button" id="command-new" data-i18n="ui.commands.new"></button>
+        <button type="button" id="translate-open" class="secondary" data-i18n="ui.commands.translate_wizard"></button>
+        <button type="button" id="commands-restore" class="secondary" data-i18n="ui.commands.restore"></button>
+      </div>
+      <div id="command-rows" class="command-rows"></div>
+      <h3><span class="i i-mic" aria-hidden="true"></span><span data-i18n="ui.commands.test"></span></h3>
+      <p class="hint" data-i18n="ui.commands.test_hint"></p>
+      <div class="text-row">
+        <input id="test-text" type="text" autocomplete="off" data-i18n-placeholder="ui.commands.test_placeholder">
+        <button type="button" id="test-text-go" class="secondary" data-i18n="ui.commands.test_text"></button>
+        <button type="button" id="test-voice" data-i18n="ui.commands.test_voice"></button>
+      </div>
+      <p id="test-result" class="status-line" aria-live="polite"></p>
+    </section>
+
     <!-- LLM (LLM-1 ... LLM-6, LLM-12) -->
     <section id="llm" class="panel settings-page" hidden>
       <h2><span class="i i-sparkle" aria-hidden="true"></span><span data-i18n="ui.page.llm"></span></h2>
@@ -322,6 +345,68 @@
       <details id="about-speexdsp" hidden><summary data-i18n="ui.about.speexdsp"></summary><pre></pre></details>
     </section>
   </main>
+
+  <dialog id="command-dialog" class="wide">
+    <h3><span class="i i-list" aria-hidden="true"></span><span id="command-dialog-title"></span></h3>
+    <div class="form-grid">
+      <label for="cmd-title" data-i18n="ui.commands.title"></label>
+      <input id="cmd-title" type="text" maxlength="80">
+      <label for="cmd-type" data-i18n="ui.commands.type"></label>
+      <select id="cmd-type"></select>
+      <label for="cmd-phrases" data-i18n="ui.commands.phrases"></label>
+      <div><textarea id="cmd-phrases" rows="3" class="response-text"></textarea><p class="hint" data-i18n="ui.commands.phrases_hint"></p></div>
+      <label for="cmd-data-mode" data-i18n="ui.commands.data_mode"></label>
+      <select id="cmd-data-mode">
+        <option value="required" data-i18n="ui.commands.data.required"></option>
+        <option value="optional" data-i18n="ui.commands.data.optional"></option>
+        <option value="none" data-i18n="ui.commands.data.none"></option>
+      </select>
+      <label for="cmd-data-language" data-i18n="ui.commands.data_language"></label>
+      <select id="cmd-data-language"></select>
+      <label for="cmd-max-seconds" data-i18n="ui.commands.max_seconds"></label>
+      <input id="cmd-max-seconds" type="number" min="1" max="600" step="1" data-i18n-placeholder="ui.commands.default">
+      <label for="cmd-answer-language" data-i18n="ui.commands.answer_language"></label>
+      <select id="cmd-answer-language"></select>
+      <label class="translate-only" for="cmd-from" data-i18n="ui.commands.from"></label>
+      <select class="translate-only" id="cmd-from"></select>
+      <label class="translate-only" for="cmd-to" data-i18n="ui.commands.to"></label>
+      <select class="translate-only" id="cmd-to"></select>
+      <span class="translate-only"></span>
+      <label class="check translate-only"><input type="checkbox" id="cmd-explain"> <span data-i18n="ui.commands.explain"></span></label>
+      <label class="llm-only" for="cmd-history" data-i18n="ui.commands.history"></label>
+      <select class="llm-only" id="cmd-history"><option>0</option><option>1</option><option>2</option><option>3</option></select>
+      <label class="llm-only" for="cmd-prompt" data-i18n="ui.commands.prompt"></label>
+      <div class="llm-only"><textarea id="cmd-prompt" rows="3" class="response-text" data-i18n-placeholder="ui.commands.prompt_placeholder"></textarea></div>
+      <span></span>
+      <div><label class="check"><input type="checkbox" id="cmd-speak"> <span data-i18n="ui.commands.speak"></span></label>
+           <label class="check"><input type="checkbox" id="cmd-show"> <span data-i18n="ui.commands.show"></span></label></div>
+    </div>
+    <ul id="cmd-findings" class="findings"></ul>
+    <div class="dialog-buttons">
+      <button type="button" class="cancel" id="cmd-cancel" data-i18n="ui.confirm.cancel"></button>
+      <button type="button" class="secondary" id="cmd-check" data-i18n="ui.commands.check"></button>
+      <button type="button" id="cmd-save" data-i18n="ui.save"></button>
+    </div>
+  </dialog>
+
+  <dialog id="translate-dialog" class="wide">
+    <h3><span class="i i-globe" aria-hidden="true"></span><span data-i18n="ui.commands.translate_wizard"></span></h3>
+    <p class="hint" data-i18n="ui.translate.hint"></p>
+    <div class="form-grid">
+      <label for="tr-from" data-i18n="ui.commands.from"></label><select id="tr-from"></select>
+      <label for="tr-to" data-i18n="ui.commands.to"></label><select id="tr-to"></select>
+      <span></span>
+      <div><label class="check"><input type="checkbox" id="tr-reverse"> <span data-i18n="ui.translate.reverse"></span></label>
+           <label class="check"><input type="checkbox" id="tr-explain"> <span data-i18n="ui.commands.explain"></span></label></div>
+    </div>
+    <div class="controls"><button type="button" id="tr-prepare" class="secondary" data-i18n="ui.translate.prepare"></button></div>
+    <div id="tr-drafts"></div>
+    <p id="tr-status" class="status-line"></p>
+    <div class="dialog-buttons">
+      <button type="button" class="cancel" id="tr-cancel" data-i18n="ui.confirm.cancel"></button>
+      <button type="button" id="tr-save" disabled data-i18n="ui.save"></button>
+    </div>
+  </dialog>
 
   <dialog id="plan-dialog" class="wide">
     <h3><span class="i i-download" aria-hidden="true"></span><span data-i18n="ui.plan.title"></span></h3>

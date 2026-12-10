@@ -112,6 +112,8 @@ SAMPLE_END_SILENCE_S = 0.6
 SAMPLE_CAPTURE_MAX_S = 5.0
 CHECK_MERGE_S = 1.0
 """Control check: triggers closer than this count as one repetition."""
+COMMAND_TEST_SILENCE_S = 1.0
+"""Voice test of a command (CMD-4): the phrase ends after this much silence."""
 
 _Block = tuple[int, int, bool, float]  # begin, end, VAD speech, level
 
@@ -159,7 +161,7 @@ class Engines:
 class _Job:
     """A service job of the audio loop while idle: a wake sample take or the control check (FRS-7)."""
 
-    kind: str  # "sample" or "check"
+    kind: str  # "sample", "check" or "command"
     seconds: float = 0.0
     done: threading.Event = field(default_factory=threading.Event)
     start: int = -1
@@ -172,6 +174,9 @@ class _Job:
     by_detector: dict[str, int] = field(default_factory=dict)
     take: np.ndarray | None = None
     reason: str | None = None
+    result: CommandResult | None = None
+    command_id: str | None = None
+    recognizing: bool = False
 
 
 @dataclass
@@ -277,6 +282,12 @@ class PhraseCommandDataPipeline:
         job = _Job("check", seconds=float(seconds))
         return self._run_job(job, seconds + 5.0, lambda: (job.triggers, dict(job.by_detector), job.reason))
 
+    def test_command(self, timeout_s: float) -> tuple[CommandResult | None, str | None, str | None]:
+        """CMD-4: the command recogniser hears one phrase, without the wake phrase; nothing runs.
+        (result, command id of the phrase, refusal)."""
+        job = _Job("command")
+        return self._run_job(job, timeout_s, lambda: (job.result, job.command_id, job.reason))
+
     def _run_job(self, job: _Job, timeout_s: float, result: Callable[[], Any]) -> Any:
         with self._lock:
             if not self._running or self._stop_reason is not None:
@@ -291,6 +302,30 @@ class PhraseCommandDataPipeline:
                     self._job = None
             job.reason = job.reason or "timeout"
         return result()
+
+    def _step_command_test(self, job: _Job, frame: AudioFrame, speech: bool, end: int) -> None:
+        recognizer = self._engines.recognizer  # type: ignore[union-attr]
+        if not job.recognizing:
+            recognizer.start(frame.position)
+            job.recognizing = True
+        result = recognizer.feed(frame.speech)
+        if speech:
+            job.heard = True
+            job.last_speech = end
+        waited = (end - job.start) / SAMPLE_RATE
+        done = result is not None
+        if not done and job.heard and (end - job.last_speech) / SAMPLE_RATE >= COMMAND_TEST_SILENCE_S:
+            done = True
+        if not done and waited >= (SAMPLE_WAIT_S + SAMPLE_CAPTURE_MAX_S if job.heard else SAMPLE_WAIT_S):
+            done = True
+        if not done:
+            return
+        if result is None:
+            result = recognizer.finish()
+        job.result = result
+        entry = self._entry_for(result) if result is not None and result.phrase else None
+        job.command_id = entry.command_id if entry is not None else None
+        self._end_job(job, None if job.heard else "no_speech")
 
     def _end_job(self, job: _Job, reason: str | None = None) -> None:
         with self._lock:
@@ -311,6 +346,9 @@ class PhraseCommandDataPipeline:
             job.end = frame.position + int(job.seconds * SAMPLE_RATE)
             if job.kind == "sample":
                 job.audio = list(self._raw_tail)
+        if job.kind == "command":
+            self._step_command_test(job, frame, speech, end)
+            return
         if job.kind == "check":
             for detector in self._engines.detectors:  # type: ignore[union-attr]
                 hit = detector.feed(frame.detect, frame.position)

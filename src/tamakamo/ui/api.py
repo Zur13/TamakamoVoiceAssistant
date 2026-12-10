@@ -76,6 +76,8 @@ class UiBackends:
     commands_using: Callable[[str, str], list[tuple[str, str]]] = lambda language, kind: []
     """Enabled commands (id, title) using the language as their ``kind`` ("data" or "output") language (LNG-5)."""
     disable_commands: Callable[[list[str]], Any] = lambda ids: None
+    commands_editor: Any = None
+    """``CommandsEditor``."""
 
 
 def device_json(status: DeviceStatus | None) -> dict[str, Any] | None:

@@ -158,6 +158,7 @@ class UiServer:
 
 class _Server(ThreadingHTTPServer):
     daemon_threads = True
+    block_on_close = False  # stopping never waits for a page's open connection
     allow_reuse_address = False  # on Windows it would let another program bind the same port
 
     def server_bind(self) -> None:
@@ -258,7 +259,8 @@ class _Handler(BaseHTTPRequestHandler):
             length = 0
         if length > 0:
             self._drain(length)
-        self._send_json(status, {"error": reason})
+        self.close_connection = True  # a refused client gets no second request on this connection
+        self._send_json(status, {"error": reason}, {"Connection": "close"})
 
     def _common_headers(self) -> None:
         port = self.ui.port
