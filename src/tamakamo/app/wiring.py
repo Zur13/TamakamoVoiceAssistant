@@ -31,6 +31,7 @@ from tamakamo.contracts.events import (
     RequestCancel,
     RequestFinished,
     RequestStageChanged,
+    SettingsChanged,
     SpeechState,
 )
 from tamakamo.core.bus import EventBus
@@ -65,9 +66,12 @@ from tamakamo.platform.otheraudio import SystemOtherAudio
 from tamakamo.platform.process import JobProcessRunner
 from tamakamo.platform.system import WindowsSystemProbe
 from tamakamo.platform.tray import WindowsTray
+from tamakamo.app import pages
+from tamakamo.input.samples import SampleStore
 from tamakamo.ui.api import UI_LANGUAGES, UiApi, UiBackends
 from tamakamo.ui.hub import PageHub
 from tamakamo.ui.server import DEFAULT_PORT, UiServer
+from tamakamo.ui.settings_api import all_routes
 
 log = logging.getLogger(__name__)
 
@@ -183,6 +187,7 @@ class App:
         self.text: TextInput | None = None
         self.ui: UiServer | None = None
         self.tray: WindowsTray | None = None
+        self.hotkeys: WindowsHotkeys | None = None
         self.exited = threading.Event()
         self._closers: list[Callable[[], None]] = []
 
@@ -254,15 +259,8 @@ class App:
         self.bus.subscribe("app", {
             "platform.command": self._on_platform_command,
             "app.state": lambda e: self.tray.show_state(e.state) if self.tray else None,
-            "settings.changed": lambda e: self.tray.refresh() if self.tray and "ui.language" in e.keys else None,
+            "settings.changed": self._on_settings,
         })  # fmt: skip
-        if opts.ui:
-            self._start_ui()
-        if opts.tray:
-            self.tray = WindowsTray(self.bus, label=lambda key: self.locales.text(key, self.ui_language()),
-                                    paused=lambda: bool(self.voice is not None and self.voice.paused))  # fmt: skip
-            self.tray.show_state(self.app_state.current())  # type: ignore[arg-type]
-            self._closers.append(self.tray.close)
         if opts.hotkeys:
             self.hotkeys = WindowsHotkeys(self.bus)
             for action in ("stop", "pause_listening"):
@@ -270,6 +268,13 @@ class App:
                 if reason is not None:
                     log.warning("hotkey for %s not active (%s)", action, reason)
             self._closers.append(self.hotkeys.close)
+        if opts.ui:
+            self._start_ui()
+        if opts.tray:
+            self.tray = WindowsTray(self.bus, label=lambda key: self.locales.text(key, self.ui_language()),
+                                    paused=lambda: bool(self.voice is not None and self.voice.paused))  # fmt: skip
+            self.tray.show_state(self.app_state.current())  # type: ignore[arg-type]
+            self._closers.append(self.tray.close)
         log.info("app started; listening: %s", self.voice is not None)
 
     def _start_llm(self) -> None:
@@ -315,12 +320,17 @@ class App:
             input=self.voice, output=self.speech, commands=self.dispatcher, command_list=commands,
             submit_text=self.text.submit if self.text is not None else None,
             history=self.history, autostart=autostart, open_uri=open_uri,
+            audio_devices=self.audio_host.devices, other_audio_error=self.other_audio.last_error,
+            hotkey_binding=self.hotkeys.binding if self.hotkeys is not None else None,
+            bind_hotkey=self.hotkeys.bind if self.hotkeys is not None else None,
+            log_tail=self.log.tail, system_check=lambda: pages.system_check(self),
+            diagnostics=lambda: pages.diagnostics(self), about=lambda: pages.about(self),
         )  # fmt: skip
         api = UiApi(backends)
         hub = PageHub(self.bus, api, level=self.voice.level if self.voice is not None else None)
         hub.start()
         self._closers.append(hub.close)
-        self.ui = UiServer(api.routes(), hub.serve, port=self.options.ui_port)
+        self.ui = UiServer(all_routes(api), hub.serve, port=self.options.ui_port)
         try:
             self.ui.start()
         except OSError as exc:
@@ -458,7 +468,8 @@ class App:
             language=lambda: str(get("languages.command", "en")), trap_words_source=lambda: trap,
             mic_state=lambda: self.voice.mic if self.voice else "ok", engines=lambda: engines,
         )  # fmt: skip
-        self.voice = VoiceInput(self.bus, source, echo, pipeline, ctx)
+        self.voice = VoiceInput(self.bus, source, echo, pipeline, ctx, samples=SampleStore(self.paths.wake_samples_dir),
+                                echo_setting=lambda: str(get("audio.echo_canceller", "speex")))  # fmt: skip
         if hasattr(source, "_on_state"):
             source._on_state = self.voice.on_mic_state
         self.voice.start()
@@ -500,6 +511,30 @@ class App:
             self.open_page("/settings")
         elif event.action == "exit":
             threading.Thread(target=self._exit, name="exit", daemon=True).start()
+
+    def _on_settings(self, event: SettingsChanged) -> None:
+        """Apply a changed setting where it acts: a page's change or a hand edit alike (D6)."""
+        keys = set(event.keys)
+        get = self.settings.get
+        if "ui.language" in keys and self.tray is not None:
+            self.tray.refresh()
+        if "audio.input_device" in keys and self.voice is not None:
+            self.voice.reopen()
+        if "audio.output_device" in keys and hasattr(self.player, "reopen"):
+            self.player.reopen()
+        if "audio.echo_canceller" in keys and self.voice is not None:
+            wanted = get("audio.echo_canceller", "speex") == "speex"
+            self.voice.set_canceller(speex.create(self.paths.speexdsp_dll) if wanted else None)
+        if keys & {"history.enabled", "history.save_to_disk", "history.max_entries"}:
+            self.history.set_storage(bool(get("history.enabled", True)), bool(get("history.save_to_disk", True)),
+                                     int(get("history.max_entries", 1000)))  # fmt: skip
+        if self.hotkeys is not None:
+            for action in ("stop", "pause_listening"):
+                wanted = str(get(f"hotkeys.{action}", ""))
+                if f"hotkeys.{action}" in keys and self.hotkeys.binding(action) != wanted:
+                    reason = self.hotkeys.bind(action, wanted)  # a hand edit: same rule as the page (FRS-15)
+                    if reason is not None:
+                        log.warning("hotkey for %s not active (%s)", action, reason)
 
     def _exit(self) -> None:
         """Tray "Exit": confirmed natively while background tasks run (CMD-26), then everything stops."""

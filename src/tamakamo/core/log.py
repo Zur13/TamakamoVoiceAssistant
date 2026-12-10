@@ -69,6 +69,28 @@ class AppLog:
         self._lock = threading.Lock()
         self._subscription: Subscription | None = None
 
+    def tail(self, limit: int) -> list[dict[str, Any]]:
+        """The newest ``limit`` records of the current file, oldest first (the Log page). The log holds
+        no audio or history and no request text unless SEC-3 debug logging is on."""
+        with self._lock:
+            try:
+                with self.path.open("rb") as f:
+                    f.seek(0, 2)
+                    size = f.tell()
+                    f.seek(max(0, size - 512 * 1024))
+                    lines = f.read().decode("utf-8", errors="replace").splitlines()
+            except OSError:
+                return []
+        out: list[dict[str, Any]] = []
+        for line in lines[-limit:]:
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(record, dict):
+                out.append(record)
+        return out
+
     def attach(self, bus: EventBus) -> None:
         """Log every bus event."""
         self._subscription = bus.subscribe("log", {ALL_TOPICS: self._on_envelope}, envelopes=True)

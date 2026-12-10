@@ -19,10 +19,11 @@ from tamakamo.contracts.common import DeviceStatus, RequestData
 from tamakamo.contracts.components import ComponentStore
 from tamakamo.contracts.core import EventBus, ProviderRegistry
 from tamakamo.contracts.events import CommandsChanged, InputState, PowerState, RequestReceived
-from tamakamo.contracts.input import PhraseBook, Request
+from tamakamo.contracts.input import EchoStatus, PhraseBook, Request, SampleTake, WakeCheck, WakeSample
 from tamakamo.contracts.llm import LlmService
 from tamakamo.input.echo import EchoStage
 from tamakamo.input.pipeline import Engines
+from tamakamo.input.samples import SampleStore, judge
 
 log = logging.getLogger(__name__)
 
@@ -53,7 +54,18 @@ class InputContext:
 class VoiceInput:
     """Input source ``voice`` and contract ``InputAdmin``."""
 
-    def __init__(self, bus: EventBus, source: Any, echo: EchoStage, pipeline: Any, ctx: InputContext) -> None:
+    def __init__(
+        self,
+        bus: EventBus,
+        source: Any,
+        echo: EchoStage,
+        pipeline: Any,
+        ctx: InputContext,
+        samples: SampleStore | None = None,
+        echo_setting: Callable[[], str] = lambda: "speex",
+    ) -> None:
+        self._samples = samples
+        self._echo_setting = echo_setting
         self._bus = bus
         self._source = source
         self._echo = echo
@@ -103,6 +115,72 @@ class VoiceInput:
         if self._paused or self.mic in ("lost", "busy"):
             return None
         return getattr(self._pipeline, "level_db", None)
+
+    def reopen(self) -> None:
+        """``audio.input_device`` changed: the microphone reopens on the new device (FRS-3)."""
+        if self._paused:
+            return  # the pause keeps the stream closed; resuming opens the new device
+        self._source.close()
+        self._source.open()
+        self._echo.reset()
+
+    # --- wake samples and the control check (FRS-7, SEC-7) -------------------------------------------
+
+    def samples(self) -> list[WakeSample]:
+        return self._samples.list() if self._samples is not None else []
+
+    def record_sample(self, timeout_s: float = 15.0) -> SampleTake:
+        if self._samples is None or self._paused or self.mic in ("lost", "busy"):
+            return SampleTake(None, "not_listening")
+        take, reason = self._pipeline.record_take(timeout_s)
+        if take is None:
+            return SampleTake(None, reason or "no_speech")
+        sample, speech_s, level, refusal = judge(take)
+        level_db = None if level is None else round(level, 1)
+        if refusal is not None:
+            return SampleTake(None, refusal, round(speech_s, 2), level_db)
+        saved = self._samples.save(sample)
+        self._reload_detectors()
+        return SampleTake(saved, None, round(speech_s, 2), level_db)
+
+    def delete_sample(self, sample_id: str) -> bool:
+        deleted = self._samples is not None and self._samples.delete(sample_id)
+        if deleted:
+            self._reload_detectors()
+        return deleted
+
+    def delete_samples(self) -> int:
+        count = self._samples.delete_all() if self._samples is not None else 0
+        self._reload_detectors()
+        return count
+
+    def check_wake(self, seconds: float) -> WakeCheck:
+        seconds = max(3.0, min(60.0, float(seconds)))
+        if self._paused or self.mic in ("lost", "busy"):
+            return WakeCheck(seconds, 0, {}, "not_listening")
+        triggers, by_detector, reason = self._pipeline.count_triggers(seconds)
+        return WakeCheck(seconds, triggers, by_detector, reason)
+
+    def sample_audio(self, sample_id: str) -> Any:
+        """A sample's audio for a preview through the app's player (never sent to a page)."""
+        return self._samples.read(sample_id) if self._samples is not None else None
+
+    def _reload_detectors(self) -> None:
+        for detector in self._ctx.engines().detectors:
+            reload = getattr(detector, "reload_samples", None)
+            if reload is not None:
+                reload()
+
+    # --- echo canceller (D11) ------------------------------------------------------------------------
+
+    def echo_status(self) -> EchoStatus:
+        setting = str(self._echo_setting())
+        running = self._echo.running
+        failed = setting != "none" and not running
+        return EchoStatus(setting, running, failed, round(self._echo.lag / 16.0, 1))
+
+    def set_canceller(self, canceller: Any) -> None:
+        self._echo.set_canceller(canceller)
 
     # --- events -------------------------------------------------------------------------------------
 

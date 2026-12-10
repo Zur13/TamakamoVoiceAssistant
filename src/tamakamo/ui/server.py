@@ -64,6 +64,8 @@ class ApiResponse:
     text: str | None = None
     filename: str | None = None
     headers: dict[str, str] = field(default_factory=dict)
+    data: bytes | None = None
+    content_type: str = "application/octet-stream"
 
 
 Handler = Callable[[ApiRequest], ApiResponse]
@@ -217,7 +219,7 @@ class _Handler(BaseHTTPRequestHandler):
         except Exception:  # noqa: BLE001 - a failing handler answers 500, never stops the server
             log.exception("page request failed: %s %s", method, re.sub(r"/[^/]{12,}", "/…", path))
             return self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "internal"})
-        if response.text is not None:
+        if response.text is not None or response.data is not None:
             return self._send_text(response)
         return self._send_json(response.status, response.body if response.body is not None else {}, response.headers)
 
@@ -281,9 +283,13 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _send_text(self, response: ApiResponse) -> None:
-        data = (response.text or "").encode("utf-8")
+        """A file for the page to save: plain text, or ``data`` with its content type."""
+        if response.data is not None:
+            data, content_type = response.data, response.content_type
+        else:
+            data, content_type = (response.text or "").encode("utf-8"), "text/plain; charset=utf-8"
         self.send_response(response.status)
-        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         if response.filename:
             self.send_header("Content-Disposition", f'attachment; filename="{response.filename}"')

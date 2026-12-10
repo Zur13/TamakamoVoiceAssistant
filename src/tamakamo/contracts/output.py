@@ -4,7 +4,7 @@
 
 from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
 
@@ -61,11 +61,19 @@ class OutputSink(Protocol):
 
 
 class OutputAdmin(Protocol):
-    """output -> ui, app. Voices, samples, previews and cues are added at stage 3."""
+    """output -> ui, app. Voices and their samples are added with the Languages page."""
 
     def device(self) -> DeviceStatus:
         """The output device in use; ``missing``: the chosen device is absent and the Windows default
         plays (D31)."""
+        ...
+
+    def play_cue(self, name: str) -> None:
+        """A cue as a preview or confirmation, on the output device at the cue volume."""
+        ...
+
+    def play_audio(self, samples: Any, rate: int) -> None:
+        """Other audio as a preview (a wake sample): the pages never play sound (section 5.5)."""
         ...
 
 

@@ -65,6 +65,7 @@ class EchoStage:
         self._playbacks: dict[str, list[int]] = {}  # playback id -> [start position, next position]
         self._position = 0
         self._pending = np.zeros(0, dtype=np.float32)
+        self._swap: tuple[EchoCanceller | None] | None = None
         self.failed = False
 
     @property
@@ -77,7 +78,23 @@ class EchoStage:
 
     # --- PipelineAudio ------------------------------------------------------------------------------
 
+    def set_canceller(self, canceller: EchoCanceller | None) -> None:
+        """The Audio page's switch (D11): taken at the next read, on the audio thread."""
+        with self._lock:
+            self._swap = (canceller,)
+
+    @property
+    def has_canceller(self) -> bool:
+        return self._canceller is not None
+
     def read(self, timeout: float) -> AudioFrame | None:
+        with self._lock:
+            swap, self._swap = self._swap, None
+        if swap is not None:
+            self._canceller = swap[0]
+            self.failed = False
+            if self._canceller is not None:
+                self._canceller.reset()
         block = self._source.read(timeout)
         if block is None:
             return None

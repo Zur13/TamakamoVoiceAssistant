@@ -55,7 +55,9 @@ const Tk = (() => {
     if (json !== null) return json;
     const disposition = response.headers.get("Content-Disposition") || "";
     const match = /filename="([^"]+)"/.exec(disposition);
-    return { text: await response.text(), filename: match ? match[1] : null };
+    const filename = match ? match[1] : null;
+    if (type.startsWith("text/plain")) return { text: await response.text(), filename };
+    return { blob: await response.blob(), filename };
   }
 
   function confirmDialog(effect) {

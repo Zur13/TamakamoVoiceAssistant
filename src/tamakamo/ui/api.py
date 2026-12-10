@@ -20,7 +20,7 @@ from tamakamo.contracts.events import RequestCancel
 from tamakamo.contracts.history import HistoryAdmin, HistoryEntry
 from tamakamo.contracts.input import InputAdmin
 from tamakamo.contracts.output import OutputAdmin
-from tamakamo.contracts.platform import Autostart
+from tamakamo.contracts.platform import AudioDeviceInfo, Autostart
 from tamakamo.ui.server import ApiRequest, ApiResponse, Route
 
 CONFIRM_TTL_S = 120.0
@@ -52,6 +52,17 @@ class UiBackends:
     history: HistoryAdmin | None = None
     autostart: Autostart | None = None
     open_uri: Callable[[str], None] = lambda uri: None
+    audio_devices: Callable[[], list[AudioDeviceInfo]] = lambda: []
+    other_audio_error: Callable[[], str | None] = lambda: None
+    hotkey_binding: Callable[[str], str | None] | None = None
+    """The combination working now for an action, None while inactive."""
+    bind_hotkey: Callable[[str, str], str | None] | None = None
+    """Register a combination; the refusal reason, or None (FRS-15)."""
+    log_tail: Callable[[int], list[dict[str, Any]]] = lambda limit: []
+    system_check: Callable[[], dict[str, Any]] = lambda: {"items": []}
+    diagnostics: Callable[[], tuple[str, bytes]] | None = None
+    """(file name, zip) without audio, history or request text (NFR-6)."""
+    about: Callable[[], dict[str, Any]] = lambda: {}
 
 
 def device_json(status: DeviceStatus | None) -> dict[str, Any] | None:

@@ -74,7 +74,7 @@ button { cursor: pointer; background: var(--accent); color: var(--accent-text); 
 button:hover:not(:disabled) { filter: brightness(1.08); }
 button:disabled { opacity: 0.5; cursor: default; }
 button.danger { background: var(--danger); color: #fff; }
-button.danger-outline, button.small { background: transparent; color: var(--text); border-color: var(--line); }
+button.danger-outline, button.small, button.secondary { background: transparent; color: var(--text); border-color: var(--line); }
 button.danger-outline { color: var(--danger); }
 button.small { padding: 0.15rem 0.55rem; font-size: 0.82rem; font-weight: 400; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -158,3 +158,42 @@ dialog { border: 1px solid var(--line); border-radius: var(--radius); background
 dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 0.5rem; }
 .dialog-buttons .cancel { background: transparent; color: var(--text); border-color: var(--line); }
+
+/* --- settings pages ---------------------------------------------------------------------------------- */
+
+.hint { color: var(--muted); font-size: 0.88rem; margin: 0.3rem 0 0; }
+.check { display: flex; align-items: center; gap: 0.5rem; font-weight: 400 !important; margin-bottom: 0.4rem; }
+.field select, .field input[type="text"], .field input[type="number"] { min-width: 18rem; max-width: 100%; }
+.range-row { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.6rem; }
+.range-row label { font-weight: 400 !important; margin: 0 !important; }
+.rows { list-style: none; margin: 0.4rem 0; padding: 0; display: grid; gap: 0.35rem; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.45rem 0.6rem;
+  border: 1px solid var(--line); border-radius: 8px; }
+.row-tools { display: flex; gap: 0.35rem; }
+.row-title { font-weight: 600; }
+.system-row { justify-content: flex-start; align-items: flex-start; }
+.advice { margin-top: 0.2rem; font-size: 0.9rem; }
+.badge { flex: none; font-size: 0.75rem; font-weight: 600; padding: 0.15rem 0.5rem; border-radius: 999px; min-width: 4.5rem; text-align: center; }
+.status-ok { background: color-mix(in srgb, var(--idle) 20%, transparent); color: var(--idle); }
+.status-warning { background: var(--warn-bg); color: var(--warn-text); }
+.status-failed { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }
+.status-line { min-height: 1.4em; margin: 0.5rem 0 0; }
+.status-line.active { color: var(--listen); font-weight: 600; }
+.status-line.good { color: var(--idle); }
+.status-line.bad { color: var(--danger); }
+.hotkey { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; cursor: pointer; }
+.hotkey-row label { font-weight: 600; display: block; margin-bottom: 0.3rem; }
+.table-wrap { overflow: auto; max-height: 65vh; border: 1px solid var(--line); border-radius: 8px; margin-top: 0.6rem; }
+table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+th, td { text-align: left; padding: 0.3rem 0.55rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { position: sticky; top: 0; background: var(--panel); }
+td.num { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); }
+td.details { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.8rem; overflow-wrap: anywhere; }
+.warn-row td { background: var(--warn-bg); color: var(--warn-text); }
+.model { padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
+details pre { white-space: pre-wrap; font-size: 0.8rem; max-height: 22rem; overflow: auto; background: var(--answer); padding: 0.6rem; border-radius: 8px; }
+summary { cursor: pointer; color: var(--accent); margin-top: 0.3rem; }
+.settings-page h3 { font-size: 0.98rem; margin: 1.2rem 0 0.3rem; }
+
+a { color: var(--accent); }
+a:visited { color: var(--accent); }

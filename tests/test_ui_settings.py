@@ -1,0 +1,248 @@
+# SPDX-FileCopyrightText: 2026 Tamakamo Voice Assistant contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Settings pages API: Wake phrase, Audio, Hotkeys, History, Log, System check, About
+(FRS-2, FRS-3, FRS-7, FRS-15, HIS-9, NFR-6, REL-5, SEC-4, SEC-7)."""
+
+import http.client
+import io
+import json
+import zipfile
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from typing import Any
+
+import pytest
+
+from tamakamo.contracts.input import EchoStatus, SampleTake, WakeCheck, WakeSample
+from tamakamo.contracts.platform import AudioDeviceInfo
+from tamakamo.core.bus import EventBus
+from tamakamo.core.clock import SessionClock
+from tamakamo.ui.api import UiApi, UiBackends
+from tamakamo.ui.hub import PageHub
+from tamakamo.ui.server import UiServer
+from tamakamo.ui.settings_api import all_routes
+from test_ui import FakeHistory, FakeInput, FakeOutput, FakeSettings
+
+
+class SampleInput(FakeInput):
+    def __init__(self) -> None:
+        super().__init__()
+        self.stored = [WakeSample("sample-1", "2026-12-10T10:00:00+01:00", 1.7)]
+        self.next_take = SampleTake(WakeSample("sample-2", "2026-12-10T10:01:00+01:00", 1.6), None, 0.9, -24.0)
+
+    def samples(self) -> list[WakeSample]:
+        return list(self.stored)
+
+    def record_sample(self, timeout_s: float = 15.0) -> SampleTake:
+        if self.next_take.sample is not None:
+            self.stored.append(self.next_take.sample)
+        return self.next_take
+
+    def delete_sample(self, sample_id: str) -> bool:
+        before = len(self.stored)
+        self.stored = [s for s in self.stored if s.id != sample_id]
+        return len(self.stored) < before
+
+    def delete_samples(self) -> int:
+        count, self.stored = len(self.stored), []
+        return count
+
+    def check_wake(self, seconds: float) -> WakeCheck:
+        return WakeCheck(seconds, 3, {"dtw": 3, "sherpa_kws": 2})
+
+    def echo_status(self) -> EchoStatus:
+        return EchoStatus("speex", True, False, 12.5)
+
+    def sample_audio(self, sample_id: str) -> Any:
+        return [0.0] * 10 if sample_id == "sample-1" else None
+
+
+@dataclass
+class CueOutput(FakeOutput):
+    cues: list[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        super().__init__()
+
+    def play_cue(self, name: str) -> None:
+        self.cues.append(name)
+
+    def play_audio(self, samples: Any, rate: int) -> None:
+        self.cues.append(f"audio:{len(samples)}@{rate}")
+
+
+class Hotkeys:
+    def __init__(self) -> None:
+        self.bound = {"stop": "Ctrl+Alt+S", "pause_listening": "Ctrl+Alt+M"}
+
+    def binding(self, action: str) -> str | None:
+        return self.bound.get(action)
+
+    def bind(self, action: str, combination: str) -> str | None:
+        if combination == "Ctrl+Alt+Del":
+            return "taken"
+        if "+" not in combination:
+            return "invalid"
+        self.bound[action] = combination
+        return None
+
+
+@dataclass
+class Rig:
+    server: UiServer
+    settings: FakeSettings
+    input: SampleInput
+    output: CueOutput
+    hotkeys: Hotkeys
+    history: FakeHistory
+
+    def call(self, method: str, path: str, body: Any = None, confirm: str | None = None) -> tuple[int, Any, http.client.HTTPResponse]:
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.port, timeout=10)
+        headers = {"X-Tamakamo-Token": self.server.token, "Content-Type": "application/json"}
+        if confirm:
+            headers["X-Tamakamo-Confirm"] = confirm
+        conn.request(method, path, body=json.dumps(body) if body is not None else None, headers=headers)
+        response = conn.getresponse()
+        raw = response.read()
+        conn.close()
+        kind = response.getheader("Content-Type") or ""
+        return response.status, json.loads(raw) if kind.startswith("application/json") else raw, response
+
+
+@pytest.fixture
+def rig() -> Iterator[Rig]:
+    bus = EventBus(SessionClock())
+    settings, inp, out, hotkeys, history = FakeSettings(), SampleInput(), CueOutput(), Hotkeys(), FakeHistory()
+    settings.data.update({"audio.input_device": "auto", "audio.output_device": "auto", "audio.echo_canceller": "speex",
+                          "audio.other_apps.mode": "duck", "audio.other_apps.duck_level": 0.2, "wake.phrase": "Hey Tamakamo",
+                          "hotkeys.stop": "Ctrl+Alt+S", "hotkeys.pause_listening": "Ctrl+Alt+M",
+                          "history.enabled": True, "history.save_to_disk": True, "history.max_entries": 1000})  # fmt: skip
+    strings = {"confirm.wake_delete_all": "Delete {count} samples?", "confirm.history_limit": "Delete {count} to keep {limit}?"}
+    devices = [AudioDeviceInfo("Microphone (USB)", "input", True), AudioDeviceInfo("Headset (WH Hands-Free AG Audio)", "input", False),
+               AudioDeviceInfo("Speakers (USB)", "output", True)]  # fmt: skip
+    backends = UiBackends(
+        bus=bus, settings=settings, update_settings=settings.update,  # type: ignore[arg-type]
+        strings=lambda lang: strings, text=lambda key, lang: strings.get(key, key), app_state=lambda: "idle",
+        missing=lambda: [], input=inp, output=out, history=history,  # type: ignore[arg-type]
+        audio_devices=lambda: devices, other_audio_error=lambda: "COMError",
+        hotkey_binding=hotkeys.binding, bind_hotkey=hotkeys.bind,
+        log_tail=lambda n: [{"t": 1.0, "kind": "log", "level": "INFO", "message": "x"}][:n],
+        system_check=lambda: {"items": [{"id": "cpu", "status": "ok", "advice": None, "values": {"cores": 8}}], "gpu": None},
+        diagnostics=lambda: ("diag.zip", _zip()), about=lambda: {"app": {"name": "Tamakamo"}},
+    )  # fmt: skip
+    api = UiApi(backends)
+    hub = PageHub(bus, api)
+    server = UiServer(all_routes(api), hub.serve, port=0)
+    server.start()
+    try:
+        yield Rig(server, settings, inp, out, hotkeys, history)
+    finally:
+        server.stop()
+        bus.close()
+
+
+def _zip() -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("versions.json", "{}")
+    return buffer.getvalue()
+
+
+# --- Wake phrase -----------------------------------------------------------------------------------
+
+
+def test_wake_page_records_and_confirms_with_a_sound(rig: Rig) -> None:
+    body = rig.call("GET", "/api/wake")[1]
+    assert body == {"phrase": "Hey Tamakamo", "listening": True,
+                    "samples": [{"id": "sample-1", "created": "2026-12-10T10:00:00+01:00", "seconds": 1.7}]}  # fmt: skip
+    status, body, _ = rig.call("POST", "/api/wake/samples/record", {})
+    assert status == 200 and body["sample"]["id"] == "sample-2" and body["reason"] is None and len(body["samples"]) == 2
+    assert rig.output.cues == ["chime"]  # FRS-7: a confirmation sound, played by the app
+    rig.input.next_take = SampleTake(None, "too_quiet", 0.8, -50.0)
+    body = rig.call("POST", "/api/wake/samples/record", {})[1]
+    assert body["sample"] is None and body["reason"] == "too_quiet" and rig.output.cues[-1] == "low"
+    rig.input.next_take = SampleTake(None, "busy")
+    rig.call("POST", "/api/wake/samples/record", {})
+    assert rig.output.cues == ["chime", "low"]  # nothing was recorded: no sound
+
+
+def test_wake_samples_play_delete_and_delete_all_after_confirmation(rig: Rig) -> None:
+    assert rig.call("POST", "/api/wake/samples/sample-1/play", {})[0] == 200
+    assert rig.output.cues == ["audio:10@16000"]  # through the app's player, never to the page
+    assert rig.call("POST", "/api/wake/samples/missing/play", {})[0] == 404
+    rig.call("POST", "/api/wake/samples/record", {})
+    assert rig.call("DELETE", "/api/wake/samples/sample-1")[1]["samples"][0]["id"] == "sample-2"
+    status, body, _ = rig.call("POST", "/api/wake/samples/delete_all", {})
+    assert status == 409 and body["effect"] == "Delete 1 samples?" and rig.input.stored  # SEC-4: nothing yet
+    assert rig.call("POST", "/api/wake/samples/delete_all", {}, confirm=body["confirm"])[1] == {"samples": []}
+    assert rig.input.stored == []
+
+
+def test_wake_phrase_text_and_check(rig: Rig) -> None:
+    assert rig.call("PUT", "/api/wake", {"phrase": "  Hey   Tamakamo  "})[1]["phrase"] == "Hey Tamakamo"
+    assert rig.call("PUT", "/api/wake", {"phrase": "x" * 61})[0] == 400
+    body = rig.call("POST", "/api/wake/check", {"seconds": 20})[1]
+    assert body == {"seconds": 20.0, "triggers": 3, "by_detector": {"dtw": 3, "sherpa_kws": 2}, "reason": None}
+
+
+# --- Audio -----------------------------------------------------------------------------------------
+
+
+def test_audio_page_lists_devices_and_changes_settings(rig: Rig) -> None:
+    body = rig.call("GET", "/api/audio")[1]
+    assert body["input"]["devices"] == ["Microphone (USB)", "Headset (WH Hands-Free AG Audio)"]
+    assert body["output"]["devices"] == ["Speakers (USB)"] and body["input"]["capture_mode"] == "shared"
+    assert body["echo"] == {"setting": "speex", "active": True, "failed": False, "delay_ms": 12.5}
+    assert body["other_apps"] == {"mode": "duck", "duck_level": 0.2, "last_error": "COMError"}
+    assert rig.call("PUT", "/api/audio", {"input_device": "Unknown mic"})[0] == 400  # only listed devices
+    rig.input.device = lambda: __import__("tamakamo.contracts.common", fromlist=["DeviceStatus"]).DeviceStatus(  # type: ignore[method-assign]
+        "Headset (WH Hands-Free AG Audio)", False)
+    body = rig.call("PUT", "/api/audio", {"input_device": "Headset (WH Hands-Free AG Audio)"})[1]
+    assert rig.settings.data["audio.input_device"] == "Headset (WH Hands-Free AG Audio)" and body["input"]["bluetooth"] is True
+    rig.call("PUT", "/api/audio", {"echo_canceller": "none", "other_apps": {"mode": "pause", "duck_level": 0.35}})
+    assert (rig.settings.data["audio.echo_canceller"], rig.settings.data["audio.other_apps.mode"]) == ("none", "pause")
+    assert rig.settings.data["audio.other_apps.duck_level"] == 0.35
+    assert rig.call("PUT", "/api/audio", {"other_apps": {"duck_level": 1.5}})[0] == 400
+    assert rig.call("PUT", "/api/audio", {"echo_canceller": "webrtc"})[0] == 400
+    assert rig.call("POST", "/api/audio/preview", {})[0] == 200 and rig.output.cues == ["chime"]
+
+
+# --- Hotkeys -----------------------------------------------------------------------------------------
+
+
+def test_a_refused_hotkey_keeps_the_previous_one(rig: Rig) -> None:
+    body = rig.call("GET", "/api/hotkeys")[1]
+    assert body["actions"][0] == {"action": "stop", "combination": "Ctrl+Alt+S", "active": "Ctrl+Alt+S", "default": "Ctrl+Alt+S"}
+    status, body, _ = rig.call("PUT", "/api/hotkeys", {"action": "stop", "combination": "Ctrl+Alt+Del"})
+    assert status == 409 and body["error"] == "taken" and rig.settings.data["hotkeys.stop"] == "Ctrl+Alt+S"
+    assert rig.call("PUT", "/api/hotkeys", {"action": "stop", "combination": "Ctrl+Alt+X"})[0] == 200
+    assert rig.settings.data["hotkeys.stop"] == "Ctrl+Alt+X" and rig.hotkeys.bound["stop"] == "Ctrl+Alt+X"
+    assert rig.call("PUT", "/api/hotkeys", {"action": "exit", "combination": "Ctrl+Alt+Q"})[0] == 400
+    rig.call("POST", "/api/hotkeys/restore", {})
+    assert rig.settings.data["hotkeys.stop"] == "Ctrl+Alt+S"
+
+
+# --- History settings ----------------------------------------------------------------------------------
+
+
+def test_lowering_the_history_limit_below_the_stored_count_asks_first(rig: Rig) -> None:
+    assert rig.call("GET", "/api/history/settings")[1] == {"enabled": True, "save_to_disk": True, "max_entries": 1000, "stored": 3}
+    change = {"enabled": True, "save_to_disk": False, "max_entries": 1}
+    status, body, _ = rig.call("PUT", "/api/history/settings", change)
+    assert status == 409 and body["effect"] == "Delete 2 to keep 1?" and rig.settings.data["history.max_entries"] == 1000
+    assert rig.call("PUT", "/api/history/settings", change, confirm=body["confirm"])[0] == 200
+    assert (rig.settings.data["history.max_entries"], rig.settings.data["history.save_to_disk"]) == (1, False)
+    assert rig.call("PUT", "/api/history/settings", {"enabled": True, "save_to_disk": True, "max_entries": 50})[0] == 200
+
+
+# --- Log, System check, About ----------------------------------------------------------------------------
+
+
+def test_log_system_diagnostics_and_about(rig: Rig) -> None:
+    assert rig.call("GET", "/api/logs?limit=5")[1]["records"][0]["message"] == "x"
+    assert rig.call("GET", "/api/system")[1]["items"][0]["values"] == {"cores": 8}
+    status, data, response = rig.call("POST", "/api/diagnostics/export", {})
+    assert status == 200 and response.getheader("Content-Type") == "application/zip"
+    assert response.getheader("Content-Disposition") == 'attachment; filename="diag.zip"'
+    assert zipfile.ZipFile(io.BytesIO(data)).namelist() == ["versions.json"]
+    assert rig.call("GET", "/api/about")[1] == {"app": {"name": "Tamakamo"}}

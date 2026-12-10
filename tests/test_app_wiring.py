@@ -129,3 +129,54 @@ def test_the_pages_show_the_app_and_the_tray_opens_them(tmp_path: Path, monkeypa
     finally:
         app.stop()
     assert app.exited.is_set()
+
+
+def test_settings_pages_over_the_real_modules(tmp_path: Path) -> None:
+    """NFR-6, AC-13: the diagnostic package holds no request or history text; the History page's limit
+    reaches the history store through the settings; System check and About answer."""
+    import http.client
+    import io
+    import zipfile
+
+    paths = AppPaths(ROOT, tmp_path / "settings", tmp_path / "local")
+    app = App(AppOptions(paths, catalog_file=tmp_path / "none.json", models_dir=tmp_path / "models", ui=True, ui_port=0,
+                         player=FakePlayer(FakeSynth()), other_audio=NoOtherAudio(), hotkeys=False, watch_devices=False))  # fmt: skip
+    app.start()
+    try:
+        assert app.ui is not None
+
+        def call(method: str, path: str, body: dict | None = None, confirm: str | None = None) -> tuple[int, bytes]:
+            conn = http.client.HTTPConnection("127.0.0.1", app.ui.port, timeout=30)  # type: ignore[union-attr]
+            headers = {"X-Tamakamo-Token": app.ui.token, "Content-Type": "application/json"}  # type: ignore[union-attr]
+            if confirm:
+                headers["X-Tamakamo-Confirm"] = confirm
+            conn.request(method, path, body=json.dumps(body) if body is not None else None, headers=headers)
+            response = conn.getresponse()
+            data = response.read()
+            conn.close()
+            return response.status, data
+
+        for text in ("secret words one", "secret words two"):
+            call("POST", "/api/text", {"command_id": "echo", "text": text})
+        wait_for(lambda: len(json.loads(call("GET", "/api/history")[1])["entries"]) == 2)
+        status, data = call("POST", "/api/diagnostics/export", {})
+        assert status == 200
+        archive = zipfile.ZipFile(io.BytesIO(data))
+        assert {"versions.json", "components.json", "system.json"} <= set(archive.namelist())
+        assert any(name.startswith("log/") for name in archive.namelist())
+        assert all(b"secret words" not in archive.read(name) for name in archive.namelist())
+        system = json.loads(call("GET", "/api/system")[1])
+        ids = [item["id"] for item in system["items"]]
+        assert {"windows", "cpu", "ram", "disk", "llm", "microphone"} <= set(ids)
+        about = json.loads(call("GET", "/api/about")[1])
+        assert about["app"]["licence"] == "GPL-3.0-or-later" and "Redistribution and use" in about["speexdsp"]
+        assert any(lib["name"].lower() == "piper-tts" for lib in about["libraries"])
+        assert json.loads(call("GET", "/api/hotkeys")[1])["available"] is False  # hotkeys=False in this run
+        status, data = call("PUT", "/api/history/settings", {"enabled": True, "save_to_disk": True, "max_entries": 1})
+        assert status == 409
+        confirm = json.loads(data)["confirm"]
+        assert call("PUT", "/api/history/settings", {"enabled": True, "save_to_disk": True, "max_entries": 1}, confirm)[0] == 200
+        wait_for(lambda: len(json.loads(call("GET", "/api/history")[1])["entries"]) == 1)
+        assert app.settings.get("history.max_entries") == 1
+    finally:
+        app.stop()

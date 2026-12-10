@@ -7,7 +7,7 @@ index of a sample on the microphone sample axis, counted from the opening of the
 signals of an ``AudioFrame`` share positions.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Final, Protocol
 
@@ -280,8 +280,50 @@ class InputSource(Protocol):
 # --- admin ----------------------------------------------------------------------------------------
 
 
+@dataclass(frozen=True, slots=True)
+class WakeSample:
+    """A recorded wake phrase sample (FRS-7). ``id`` is the file stem; ``created`` ISO 8601 local."""
+
+    id: str
+    created: str
+    seconds: float
+
+
+@dataclass(frozen=True, slots=True)
+class SampleTake:
+    """The result of one Record press. ``reason`` when refused: ``busy`` (an intake is open or the app
+    speaks), ``not_listening``, ``no_speech``, ``too_short``, ``too_long``, ``too_quiet``, ``too_loud``,
+    ``timeout``."""
+
+    sample: WakeSample | None
+    reason: str | None = None
+    speech_s: float = 0.0
+    level_db: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WakeCheck:
+    """Control check (FRS-7): distinct triggers in the window and per detector; it never blocks."""
+
+    seconds: float
+    triggers: int
+    by_detector: Mapping[str, int]
+    reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class EchoStatus:
+    """Echo canceller on the Audio page (D11): ``setting`` speex or none; ``active`` it subtracts now;
+    ``failed`` the library is missing or failed; ``delay_ms`` the canceller's delay."""
+
+    setting: str
+    active: bool
+    failed: bool
+    delay_ms: float
+
+
 class InputAdmin(Protocol):
-    """input -> ui, app. Devices, samples, checks and echo canceller state are added at stage 3."""
+    """input -> ui, app: listening pause, devices, level, wake samples and check, echo canceller state."""
 
     def set_paused(self, paused: bool) -> None:
         """Listening pause (RUN-2)."""
@@ -299,3 +341,21 @@ class InputAdmin(Protocol):
     def level(self) -> float | None:
         """Raw-microphone level of the latest ~100 ms in dBFS; None while paused, lost or busy."""
         ...
+
+    def samples(self) -> list[WakeSample]: ...
+
+    def record_sample(self, timeout_s: float = 15.0) -> SampleTake:
+        """Blocks while the user says the phrase once (FRS-7); the sample is saved and loaded at once."""
+        ...
+
+    def delete_sample(self, sample_id: str) -> bool: ...
+
+    def delete_samples(self) -> int:
+        """All samples, one button (SEC-7)."""
+        ...
+
+    def check_wake(self, seconds: float) -> WakeCheck:
+        """Blocks for ``seconds`` counting triggers; no intake opens meanwhile."""
+        ...
+
+    def echo_status(self) -> EchoStatus: ...

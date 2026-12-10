@@ -108,7 +108,9 @@ class _Response:
 @dataclass
 class _Cue:
     name: str
-    setting: str  # the cues.<setting> key
+    setting: str  # the cues.<setting> key; "preview" for a page's preview
+    samples: np.ndarray | None = None  # a preview of other audio (a wake sample) instead of a cue
+    rate: int = 0
 
 
 Playing = Literal["answer", "response", "cue"]
@@ -439,8 +441,25 @@ class SpeechSink:
                 self._check_done()
 
     def _play_cue(self, cue: _Cue) -> None:
+        if cue.samples is not None:
+            self._player.play(cue.samples, cue.rate, lambda: None)
+            return
         samples = cue_sound(cue.name) * float(self._cue_volume())
         self._player.play(samples, CUE_RATE, lambda: None)
+
+    # --- previews (OutputAdmin): played by the app's player, so the echo canceller hears them -------
+
+    def play_cue(self, name: str) -> None:
+        """A cue now (a page's preview, the wake sample confirmation), at the common cue volume."""
+        with self._cond:
+            self._cues.append(_Cue(name, "preview"))
+            self._cond.notify_all()
+
+    def play_audio(self, samples: np.ndarray, rate: int) -> None:
+        """Other audio as a preview (a wake sample); never sent to a page (section 5.5)."""
+        with self._cond:
+            self._cues.append(_Cue("preview", "preview", np.asarray(samples, dtype=np.float32), int(rate)))
+            self._cond.notify_all()
 
     def _play_response(self, response: _Response) -> None:
         """Delivery rules of section 4.6: words, cue or both; a cue when it cannot be spoken."""

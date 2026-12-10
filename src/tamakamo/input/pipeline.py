@@ -105,6 +105,13 @@ FLOOR_AFTER_MIN_S = 0.5
 FLOOR_MIN = 0.003
 ONSET_SILENCE_S = 0.5
 ONSET_PREROLL_S = 0.7
+SAMPLE_PREROLL_S = 0.5
+"""A wake sample take starts this long before Record (the press and the first syllable may overlap)."""
+SAMPLE_WAIT_S = 6.0
+SAMPLE_END_SILENCE_S = 0.6
+SAMPLE_CAPTURE_MAX_S = 5.0
+CHECK_MERGE_S = 1.0
+"""Control check: triggers closer than this count as one repetition."""
 
 _Block = tuple[int, int, bool, float]  # begin, end, VAD speech, level
 
@@ -146,6 +153,25 @@ class Engines:
     detectors: list[WakeDetector]
     recognizer: CommandRecognizer
     data: DataRecognizer | None
+
+
+@dataclass
+class _Job:
+    """A service job of the audio loop while idle: a wake sample take or the control check (FRS-7)."""
+
+    kind: str  # "sample" or "check"
+    seconds: float = 0.0
+    done: threading.Event = field(default_factory=threading.Event)
+    start: int = -1
+    audio: list[np.ndarray] = field(default_factory=list)
+    heard: bool = False
+    last_speech: int = 0
+    end: int = 0
+    triggers: int = 0
+    last_hit: int = -(10**12)
+    by_detector: dict[str, int] = field(default_factory=dict)
+    take: np.ndarray | None = None
+    reason: str | None = None
 
 
 @dataclass
@@ -194,6 +220,9 @@ class PhraseCommandDataPipeline:
         self._subscription: Any = None
         self.ring = RingBuffer(int(RING_S * SAMPLE_RATE))
         self.level_db: float | None = None
+        self._raw_tail: deque[np.ndarray] = deque()
+        self._raw_tail_size = 0
+        self._job: _Job | None = None
 
     # --- contract AudioPipeline ---------------------------------------------------------------------
 
@@ -236,6 +265,81 @@ class PhraseCommandDataPipeline:
     def state(self) -> str:
         return self._state
 
+    # --- service jobs: wake samples and the control check (FRS-7) ------------------------------------
+
+    def record_take(self, timeout_s: float) -> tuple[np.ndarray | None, str | None]:
+        """Raw microphone from just before the call until the phrase ends; blocks. (take, refusal)."""
+        job = _Job("sample")
+        return self._run_job(job, timeout_s, lambda: (job.take, job.reason))
+
+    def count_triggers(self, seconds: float) -> tuple[int, dict[str, int], str | None]:
+        """Distinct wake triggers within ``seconds``; no intake opens meanwhile. Blocks."""
+        job = _Job("check", seconds=float(seconds))
+        return self._run_job(job, seconds + 5.0, lambda: (job.triggers, dict(job.by_detector), job.reason))
+
+    def _run_job(self, job: _Job, timeout_s: float, result: Callable[[], Any]) -> Any:
+        with self._lock:
+            if not self._running or self._stop_reason is not None:
+                job.reason = "not_listening"
+            elif self._job is not None or self._state != "idle" or self._speaking:
+                job.reason = "busy"
+            else:
+                self._job = job
+        if job.reason is None and not job.done.wait(timeout_s):
+            with self._lock:
+                if self._job is job:
+                    self._job = None
+            job.reason = job.reason or "timeout"
+        return result()
+
+    def _end_job(self, job: _Job, reason: str | None = None) -> None:
+        with self._lock:
+            if self._job is job:
+                self._job = None
+        if reason is not None and job.reason is None:
+            job.reason = reason
+        for detector in self._engines.detectors if self._engines else []:
+            reset = getattr(detector, "reset", None)
+            if reset is not None:
+                reset()  # the phrase just spoken must not trigger afterwards
+        self._refractory_until = self.ring.end + int(REFRACTORY_S * SAMPLE_RATE)
+        job.done.set()
+
+    def _step_job(self, job: _Job, frame: AudioFrame, speech: bool, end: int) -> None:
+        if job.start < 0:
+            job.start = frame.position
+            job.end = frame.position + int(job.seconds * SAMPLE_RATE)
+            if job.kind == "sample":
+                job.audio = list(self._raw_tail)
+        if job.kind == "check":
+            for detector in self._engines.detectors:  # type: ignore[union-attr]
+                hit = detector.feed(frame.detect, frame.position)
+                if hit is None:
+                    continue
+                name = getattr(detector, "name", type(detector).__name__)
+                job.by_detector[name] = job.by_detector.get(name, 0) + 1
+                if hit.position - job.last_hit >= CHECK_MERGE_S * SAMPLE_RATE:
+                    job.triggers += 1
+                    job.last_hit = hit.position
+            if end >= job.end:
+                self._end_job(job)
+            return
+        job.audio.append(frame.raw.copy())
+        if speech:
+            job.heard = True
+            job.last_speech = end
+        waited = (end - job.start) / SAMPLE_RATE
+        if not job.heard:
+            if waited >= SAMPLE_WAIT_S:
+                self._end_job(job, "no_speech")
+            return
+        if (end - job.last_speech) / SAMPLE_RATE < SAMPLE_END_SILENCE_S:
+            if waited >= SAMPLE_WAIT_S + SAMPLE_CAPTURE_MAX_S:
+                self._end_job(job, "too_long")
+            return
+        job.take = np.concatenate(job.audio) if job.audio else np.zeros(0, np.float32)
+        self._end_job(job)
+
     # --- events -------------------------------------------------------------------------------------
 
     def _on_speech_state(self, event: SpeechState) -> None:
@@ -262,6 +366,9 @@ class PhraseCommandDataPipeline:
             if stop is not None:
                 if self._intake is not None:
                     self._abort(stop)
+                job = self._job
+                if job is not None:
+                    self._end_job(job, "not_listening")
                 self._running = False
                 return
             try:
@@ -293,6 +400,10 @@ class PhraseCommandDataPipeline:
         if raw.size:
             rms = float(np.sqrt(np.mean(np.square(raw), dtype=np.float64)))
             self.level_db = 20 * math.log10(max(rms, 1e-6))
+            self._raw_tail.append(raw.copy())
+            self._raw_tail_size += raw.size
+            while self._raw_tail and self._raw_tail_size - self._raw_tail[0].size >= SAMPLE_PREROLL_S * SAMPLE_RATE:
+                self._raw_tail_size -= self._raw_tail.popleft().size
         speech = engines.vad.speech_prob(detect) >= VAD_THRESHOLD
         self._history.append((frame.position, end, speech, float(np.std(detect))))
         horizon = end - int((max(self._data_max_s, RING_S) + 10) * SAMPLE_RATE)
@@ -316,7 +427,11 @@ class PhraseCommandDataPipeline:
                 reload, self._reload = self._reload, False
             if reload:
                 self._apply_phrases()
-            self._step_detectors(detect, frame.position)
+            job = self._job
+            if job is not None:
+                self._step_job(job, frame, speech, end)
+            else:
+                self._step_detectors(detect, frame.position)
         elif self._state == "command_window":
             self._step_command(speech_sig, end, speech)
         elif self._state == "recording":
