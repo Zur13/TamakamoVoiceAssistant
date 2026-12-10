@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 Tamakamo Voice Assistant contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Standard responses in Russian (requirements section 9, architecture 4.6).
+version: 1
+language: ru
+responses:
+  not_recognized:     {text: "Команда не распознана"}
+  failed:             {text: "Команда не выполнена: произошла ошибка"}
+  no_data:            {text: "После команды ничего не прозвучало"}
+  recognition_failed: {text: "Не удалось распознать речь"}
+  llm_unavailable:    {text: "Языковая модель недоступна"}
+  llm_timeout:        {text: "Языковая модель не ответила вовремя"}
+  llm_empty:          {text: "Языковая модель вернула пустой ответ"}
+  context_too_long:   {text: "Запрос слишком длинный для модели"}
+  no_previous:        {text: "Предыдущего ответа нет"}
+  not_ready:          {text: "Команда ещё не готова: проверьте настройки"}
+  script_failed:      {text: "Сценарий завершился с ошибкой"}
+  script_timeout:     {text: "Сценарий не завершился вовремя"}
+  busy:               {text: "Этот сценарий ещё работает"}
+  stopped:            {text: "Остановлено", mode: cue}
+  not_spoken:         {text: "Показано на экране"}

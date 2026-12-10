@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 Tamakamo Voice Assistant contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Standard responses in English (requirements section 9, architecture 4.6).
+version: 1
+language: en
+responses:
+  not_recognized:     {text: "Command not recognized"}
+  failed:             {text: "The command failed: an error occurred"}
+  no_data:            {text: "I didn't hear anything after the command"}
+  recognition_failed: {text: "Speech recognition failed"}
+  llm_unavailable:    {text: "The language model is unavailable"}
+  llm_timeout:        {text: "The language model did not answer in time"}
+  llm_empty:          {text: "The language model returned an empty answer"}
+  context_too_long:   {text: "The request is too long for the model"}
+  no_previous:        {text: "There is no previous answer"}
+  not_ready:          {text: "The command is not ready yet: check the settings"}
+  script_failed:      {text: "The script finished with an error"}
+  script_timeout:     {text: "The script did not finish in time"}
+  busy:               {text: "That script is still running"}
+  stopped:            {text: "Stopped", mode: cue}
+  not_spoken:         {text: "Shown on the screen"}

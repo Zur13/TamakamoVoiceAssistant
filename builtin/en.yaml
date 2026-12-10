@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 Tamakamo Voice Assistant contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Built-in command set for command language English (architecture 4.6; requirements section 7).
+# Phrases pass the vocabulary check against the catalog command model (V7) before release.
+version: 1
+language: en
+commands:
+  echo:     {phrases: ["echo", "sound check"]}
+  question: {phrases: ["question", "ask a question"]}
+  repeat:   {phrases: ["repeat", "say that again"]}
+  explain:  {phrases: ["explain more", "tell me more", "more details"]}
+  stop:     {phrases: ["stop", "cancel"], reserved: ["stop"]}
+# CMD-24: frequent words of the language added to the grammar to absorb foreign speech.
+# None of them may be a word of a built-in phrase.
+trap_words: [
+  "the", "and", "to", "of", "in", "is", "it", "you", "was", "for", "on", "are", "with",
+  "as", "i", "his", "they", "be", "at", "one", "have", "this", "from", "or", "had", "by", "but",
+  "what", "some", "we", "can", "out", "other", "were", "all", "there", "when", "up", "use", "your",
+  "how", "an", "each", "she", "which", "do", "their", "time", "if", "will", "way", "about", "many",
+  "then", "them", "would", "like", "so", "these", "her", "make", "see", "him", "two", "has", "look",
+  "day", "could", "go", "come", "did", "no", "yes", "okay", "well", "now", "know", "think", "good",
+  "right", "just", "really", "yeah", "here", "where", "why", "who", "very", "thank", "please"
+]
+prompts:
+  explain: "The user said \"explain more\" about the previous answer and added no request. Decide what the user wants; usually it is a more detailed explanation of that answer. Reply in {answer_language}."
+  explain_with_data: "The user said \"explain more\" about the previous answer and added a request: \"{data}\". Decide what the user wants, for example a more detailed explanation or an answer to a follow-up question about that answer. Reply in {answer_language}."
+# Translate wizard (CMD-6, LNG-8): phrase templates and the forms of language names they use.
+# A template names a form as {from_<form>} (source language) or {to_<form>} (target language).
+translate:
+  forms: [name]
+  from: ["translate from {from_name}"]
+  to: ["translate into {to_name}"]
+  languages:
+    en: {name: "english"}
+    ru: {name: "russian"}
+    de: {name: "german"}
+    it: {name: "italian"}
+    es: {name: "spanish"}
+    fr: {name: "french"}

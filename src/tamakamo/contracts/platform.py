@@ -3,7 +3,7 @@
 """Ports provided by ``platform``: all Windows-specific services (ARC-12)."""
 
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, Protocol
 
@@ -135,15 +135,35 @@ class CredentialStore(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class SystemCheckItem:
-    """One line of the system check (FRS-2): ``status`` ``ok``, ``warning`` or ``failed``."""
+    """One line of the system check (FRS-2): ``status`` ``ok``, ``warning`` or ``failed``.
+
+    ``advice`` is a locale key (``system.advice.*``), never English text (NFR-8); ``values`` are the
+    measured facts the page shows and the advice text substitutes. Only ``failed`` blocks the wizard.
+    """
 
     id: str
     status: Literal["ok", "warning", "failed"]
-    detail: str = ""
+    advice: str | None = None
+    values: Mapping[str, str | int | float] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class GpuInfo:
+    """An NVIDIA GPU as the driver reports it; ``arch`` like ``sm_120``."""
+
+    name: str
+    driver: str
+    arch: str
+    vram_total_mib: int
+    vram_free_mib: int
 
 
 class SystemProbe(Protocol):
     def check(self) -> list[SystemCheckItem]: ...
+
+    def gpu(self) -> GpuInfo | None:
+        """The first NVIDIA GPU, or None; feeds the GPU probe's driver version (DL-8)."""
+        ...
 
 
 class Tray(Protocol):

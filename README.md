@@ -2,7 +2,7 @@
 
 An offline voice assistant for Windows 11. Say "Hey Tamakamo", then a command and, if the command needs it, the text it works on. The app recognises the command, runs it (usually a request to a local LLM in [LM Studio](https://lmstudio.ai/)) and speaks the answer. Speech recognition, the LLM and speech synthesis all run on your computer.
 
-**Status: early development (stage 0 of the implementation plan).** The repository holds the design documents for version 1 and the first code: the contracts package, the event bus and the module boundary check. The app does not run yet, and there is nothing to install.
+**Status: early development (stage 1 of the implementation plan).** The repository holds the design documents for version 1 and the foundation code: contracts, event bus, settings, log, localisation, component downloads, the process launcher, the system check and the GPU probe. The app does not run yet, and there is nothing to install.
 
 ## Planned for version 1
 

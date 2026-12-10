@@ -2,9 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Component contracts (architecture 4.3, D8, D9, DL-1 ... DL-14)."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol
+
+from tamakamo.contracts.common import CancelToken
 
 GpuProbeFailure = Literal["exception", "timeout", "crash"]
 
@@ -53,8 +56,20 @@ class FetchResult:
 class Downloader(Protocol):
     """The app's own downloader (D8): resume by ``Range``, size and SHA-256 checks; no unpacking.
 
-    Raises ``ProviderError`` with ``size_mismatch``, ``hash_mismatch``, ``too_large``, ``network`` or
-    ``cancelled`` inside ``components``; it never crosses to another module.
+    Raises ``ProviderError`` with ``check_failed``, ``too_large``, ``no_network``, ``host_unreachable``,
+    ``http`` or ``cancelled`` inside ``components``; it never crosses to another module. On
+    ``cancelled`` the partial file stays, so a later call resumes (pause, DL-3).
     """
 
-    def fetch(self, url: str, dest: Path, *, sha256: str | None, max_size: int) -> FetchResult: ...
+    def fetch(
+        self,
+        url: str,
+        dest: Path,
+        *,
+        sha256: str | None,
+        max_size: int,
+        progress: Callable[[int, int], None] | None = None,
+        cancel: CancelToken | None = None,
+    ) -> FetchResult:
+        """``progress(done_bytes, total_bytes)`` after each chunk; ``cancel`` stops between chunks."""
+        ...

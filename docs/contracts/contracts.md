@@ -108,3 +108,5 @@ Admin services (`InputAdmin`, `CommandsAdmin`, `OutputAdmin`, `HistoryAdmin` and
 | `LlmStatus` "not found, not running, available" | `LlmStatus(state, model_loaded)` | The LLM page also shows the loaded model |
 | `Tray`, `Hotkeys`, `Autostart`, `SystemProbe`, `CredentialStore` named only | Minimal methods | Fixed so `app` and `ui` can be wired; extended compatibly at stage 3 |
 | `InputSource` named only | `start(emit)`, `stop(reason)` | The voice and text sources yield the same `Request` (ARC-9) |
+| `Downloader.fetch(url, dest, *, sha256, max_size)` | Adds optional `progress(done, total)` and `cancel` | Progress per component and pause (DL-3); a cancelled fetch keeps its `*.part` file so the next call resumes |
+| `SystemProbe` named only | `check()` gives items with a locale key `advice` and measured `values`; `gpu()` gives `GpuInfo` | No interface text in code (NFR-8); the GPU probe needs the driver version (DL-8) |

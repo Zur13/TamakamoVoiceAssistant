@@ -15,7 +15,10 @@ classifiers = [
 ]
 # Runtime dependencies are pinned exactly (NFR-7); uv.lock pins the whole tree.
 dependencies = [
+    "ctranslate2==4.9.2",
+    "faster-whisper==1.2.1",
     "numpy==2.5.5",
+    "pyyaml==6.0.4",
 ]
 
 [project.urls]

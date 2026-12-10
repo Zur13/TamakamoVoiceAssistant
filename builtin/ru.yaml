@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: 2026 Tamakamo Voice Assistant contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Built-in command set for command language Russian (architecture 4.6; requirements section 7).
+# The letter «ё» is kept: the Vosk vocabulary spells words like «ещё» with it (LNG-8).
+version: 1
+language: ru
+commands:
+  echo:     {phrases: ["эхо", "проверка звука"]}
+  question: {phrases: ["вопрос", "задать вопрос"]}
+  repeat:   {phrases: ["повтори", "ещё раз"]}
+  explain:  {phrases: ["объясни подробнее", "поясни подробнее", "расскажи подробнее"]}
+  stop:     {phrases: ["стоп", "стой", "хватит"], reserved: ["стоп", "стой", "стойте", "хватит"]}
+# CMD-24: frequent words of the language; none of them is a word of a built-in phrase.
+trap_words: [
+  "и", "в", "не", "на", "я", "он", "с", "что", "а", "по", "это", "она", "к", "но", "они", "мы",
+  "как", "из", "у", "то", "за", "от", "так", "о", "для", "ты", "же", "все", "вы", "его", "только",
+  "или", "уже", "вот", "да", "нет", "ну", "там", "тут", "где", "когда", "если", "можно", "надо",
+  "очень", "просто", "сейчас", "тоже", "потом", "здесь", "хорошо", "давай", "знаю", "говорит",
+  "сказал", "было", "будет", "есть", "мне", "меня", "тебя", "был", "была", "нас", "их",
+  "чтобы", "даже", "может", "время", "тогда", "кто", "почему", "спасибо", "пожалуйста", "понятно"
+]
+prompts:
+  explain: "The user said \"explain more\" about the previous answer and added no request. Decide what the user wants; usually it is a more detailed explanation of that answer. Reply in {answer_language}."
+  explain_with_data: "The user said \"explain more\" about the previous answer and added a request: \"{data}\". Decide what the user wants, for example a more detailed explanation or an answer to a follow-up question about that answer. Reply in {answer_language}."
+# Translate wizard (CMD-6, LNG-8). Forms: gen — genitive («итальянского»), acc — accusative
+# («итальянский»). The templates follow phrasings checked in the prototype.
+translate:
+  forms: [gen, acc]
+  from: ["перевод {from_gen}", "переведи {from_acc}"]
+  to: ["перевод на {to_acc}"]
+  languages:
+    en: {gen: "английского", acc: "английский"}
+    ru: {gen: "русского", acc: "русский"}
+    de: {gen: "немецкого", acc: "немецкий"}
+    it: {gen: "итальянского", acc: "итальянский"}
+    es: {gen: "испанского", acc: "испанский"}
+    fr: {gen: "французского", acc: "французский"}
