@@ -1,0 +1,7 @@
+en	Here is the short answer:
+en	Use List for ordered items.
+en	Generic types like List<T> and Box<A> are kept.
+en	Line one line two line three. If a < b and b > c then a < c.
+en	See the docs or.
+en	Contact: today.
+counts	{"html": 18, "url": 2, "empty": 2}

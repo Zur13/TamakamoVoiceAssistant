@@ -1,0 +1,8 @@
+it	Domani a Roma ci saranno 18 °C e un po' di sole.
+it	L'appuntamento è alle 9:45 in via Garibaldi, 12.
+it	Il treno per Milano parte dal binario 7 e costa 29,90 €.
+it	Perché no? È già tardi, però possiamo ancora farcela!
+it	In russo «
+ru	спасибо»
+it	vuol dire grazie.
+counts	{}

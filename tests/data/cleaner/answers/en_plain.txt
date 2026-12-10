@@ -1,0 +1,6 @@
+The meeting is on Tuesday at 10:30, in room 4B.
+It will take about 45 minutes; bring your laptop and the Q3 report.
+Temperatures will range from -5 to +3 °C, and there's a 60% chance of snow.
+The price went up by 2.5% to $1,299.99 (it was €1 150 last year).
+"Quoted text" and 'single quotes' are fine, as are dashes — like this one – and hyphens.
+Version 3.12.1 was released on 2024-04-09; see section 4.2.

@@ -91,6 +91,12 @@ class AppPaths:
     def sounds_dir(self) -> Path:
         return self.program_dir / "sounds"
 
+    @property
+    def speexdsp_dll(self) -> Path:
+        """The project-built echo canceller library: in the installed app, else the development build."""
+        installed = self.program_dir / "lib" / "libspeexdsp.dll"
+        return installed if installed.is_file() else self.program_dir / "build" / "speexdsp" / "libspeexdsp.dll"
+
     # --- settings (%APPDATA%\Tamakamo) ------------------------------------------------------------
     @property
     def settings_file(self) -> Path:

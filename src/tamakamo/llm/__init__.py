@@ -4,3 +4,9 @@
 
 Imports only tamakamo.contracts and tamakamo.core.
 """
+
+from tamakamo.llm.prompt import PromptBuilder
+from tamakamo.llm.service import LlmService
+from tamakamo.llm.tags import TagParser
+
+__all__ = ["LlmService", "PromptBuilder", "TagParser"]

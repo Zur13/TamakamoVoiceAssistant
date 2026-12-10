@@ -208,7 +208,7 @@ cues:                               # RUN-3: non-verbal sounds, all on by defaul
   stopped:        {enabled: true, sound: drop}
   response:       {sound: chime}                   # shared response cue; cannot be switched off (it carries a response)
 hotkeys:                            # configurable defaults, checked for conflicts at implementation (FRS-15)
-  stop: Ctrl+Alt+Space              # CMD-16
+  stop: Ctrl+Alt+S                  # CMD-16
   pause_listening: Ctrl+Alt+M       # RUN-2
 wake:
   phrase: "Hey Tamakamo"            # labels the samples and feeds RUN-10; may be empty for a custom phrase

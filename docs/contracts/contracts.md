@@ -109,4 +109,7 @@ Admin services (`InputAdmin`, `CommandsAdmin`, `OutputAdmin`, `HistoryAdmin` and
 | `Tray`, `Hotkeys`, `Autostart`, `SystemProbe`, `CredentialStore` named only | Minimal methods | Fixed so `app` and `ui` can be wired; extended compatibly at stage 3 |
 | `InputSource` named only | `start(emit)`, `stop(reason)` | The voice and text sources yield the same `Request` (ARC-9) |
 | `Downloader.fetch(url, dest, *, sha256, max_size)` | Adds optional `progress(done, total)` and `cancel` | Progress per component and pause (DL-3); a cancelled fetch keeps its `*.part` file so the next call resumes |
+| `LlmRequest` without the request | Adds `request_id`; `command_prompt` arrives filled by `commands` | The service publishes `llm.first_token` and follows `request.cancel` by request id; the service never parses user text again |
+| `AudioHost` without device lookup | Adds `device_index(kind, name)` | The microphone source and the player open streams by PortAudio index; only the host reads PortAudio's device list |
+| `HistoryStore.last_answer()` | Adds `exclude`, the request id it would replace | Section 6.9: "repeat" selects the last answer excluding the request it replaces, like `explain_source` |
 | `SystemProbe` named only | `check()` gives items with a locale key `advice` and measured `values`; `gpu()` gives `GpuInfo` | No interface text in code (NFR-8); the GPU probe needs the driver version (DL-8) |

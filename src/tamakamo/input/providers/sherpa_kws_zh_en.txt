@@ -1,0 +1,9 @@
+HH EY1 T AH0 M AH0 K AA1 M OW0 @hey_t_ka_mo
+HH EY1 T AH0 M AH0 K AA1 M AH0 @hey_t_ka
+EY1 T AH0 M AH0 K AA1 M AH0 @t_ka
+EY1 D AH0 M AH0 K AA1 M AH0 @d_ka
+EY1 D AH0 M AA1 K AH0 M AH0 @d_k_ma
+EY1 D AH0 M AA1 G AH0 M AH0 @d_g_ma
+EY1 T AH0 M AA1 K AH0 M AH0 @t_k_ma
+EY1 T AH0 M AA1 G AH0 M AH0 @t_g_ma
+EY1 T AH0 M AH0 K AH0 M AH0 @t_k_flat

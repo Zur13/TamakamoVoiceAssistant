@@ -1,0 +1,6 @@
+ru	Вот два файла.
+NOTE	ru
+ru	Конец первой части.
+NOTE	ru
+ru	Текст после таблицы.
+counts	{"code_block": 3, "table": 2, "emoji": 1, "empty": 20}

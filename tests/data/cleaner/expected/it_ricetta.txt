@@ -1,0 +1,11 @@
+it	Ricetta: pasta alla carbonara
+it	Ecco la ricetta classica per 4 persone. In russo si chiama «
+ru	паста карбонара»,
+it	ma la versione originale è questa:
+it	1) Fai bollire l'acqua e cuoci 400 g di spaghetti.
+it	2) Rosola 150 g di guanciale — niente panna!
+it	3) Mescola 4 tuorli con il pecorino.
+NOTE	it
+it	Foto della carbonara
+it	Per saperne di più leggi questo articolo… Buon appetito!
+counts	{"table": 1, "heading": 1, "list": 3, "link": 2, "emphasis": 4, "emoji": 2, "punctuation": 2, "empty": 4}

@@ -4,3 +4,7 @@
 
 Imports only tamakamo.contracts and tamakamo.core.
 """
+
+from tamakamo.history.store import HistoryFile
+
+__all__ = ["HistoryFile"]

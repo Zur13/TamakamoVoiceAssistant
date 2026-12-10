@@ -1,0 +1,169 @@
+# SPDX-FileCopyrightText: 2026 Tamakamo Voice Assistant contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Input sources ``voice`` and ``text`` (ARC-9, architecture 3.4) and ``InputAdmin``.
+
+``voice`` = audio source + ``EchoStage`` + the selected audio pipeline. It publishes every ``Request``
+as ``request.received``, the microphone state in ``input.state``, and runs the listening pause
+(RUN-2): pausing ends an open intake with ``aborted: pause`` and closes the microphone; resuming
+reopens it. A microphone break ends an open intake with ``aborted: mic`` (section 6.11).
+"""
+
+import itertools
+import logging
+import threading
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from tamakamo.contracts.common import DeviceStatus, RequestData
+from tamakamo.contracts.components import ComponentStore
+from tamakamo.contracts.core import EventBus, ProviderRegistry
+from tamakamo.contracts.events import CommandsChanged, InputState, PowerState, RequestReceived
+from tamakamo.contracts.input import PhraseBook, Request
+from tamakamo.contracts.llm import LlmService
+from tamakamo.input.echo import EchoStage
+from tamakamo.input.pipeline import Engines
+
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class InputContext:
+    """``PipelineContext`` plus what ``phrase_command_data`` reads besides the contract."""
+
+    phrases: PhraseBook
+    components: ComponentStore | None
+    providers: ProviderRegistry | None
+    events: EventBus
+    llm: LlmService | None
+    language: Callable[[], str]
+    trap_words_source: Callable[[], Sequence[str]]
+    mic_state: Callable[[], str]
+    engines: Callable[[], Engines]
+
+    @property
+    def command_language(self) -> str:
+        return self.language()
+
+    @property
+    def trap_words(self) -> Sequence[str]:
+        return self.trap_words_source()
+
+
+class VoiceInput:
+    """Input source ``voice`` and contract ``InputAdmin``."""
+
+    def __init__(self, bus: EventBus, source: Any, echo: EchoStage, pipeline: Any, ctx: InputContext) -> None:
+        self._bus = bus
+        self._source = source
+        self._echo = echo
+        self._pipeline = pipeline
+        self._ctx = ctx
+        self._paused = False
+        self._lock = threading.Lock()
+        self._subscription: Any = None
+        self.mic = "ok"
+
+    def start(self) -> None:
+        self._subscription = self._bus.subscribe(
+            "input", {"commands.changed": self._on_commands_changed, "power.state": self._on_power}
+        )
+        self._source.open()
+        self._pipeline.start(self._echo, self._ctx, self._emit)
+
+    def close(self) -> None:
+        self._pipeline.stop("exit")
+        self._source.close()
+        if self._subscription is not None:
+            self._subscription.cancel()
+
+    # --- InputAdmin ---------------------------------------------------------------------------------
+
+    def set_paused(self, paused: bool) -> None:
+        with self._lock:
+            if paused == self._paused:
+                return
+            self._paused = paused
+        if paused:
+            self._pipeline.stop("pause")
+            self._source.close()
+        else:
+            self._source.open()
+            self._echo.reset()
+            self._pipeline.start(self._echo, self._ctx, self._emit)
+
+    @property
+    def paused(self) -> bool:
+        return self._paused
+
+    def device(self) -> DeviceStatus:
+        return self._source.status()
+
+    def level(self) -> float | None:
+        if self._paused or self.mic in ("lost", "busy"):
+            return None
+        return getattr(self._pipeline, "level_db", None)
+
+    # --- events -------------------------------------------------------------------------------------
+
+    def on_mic_state(self, state: str) -> None:
+        """From the audio source: ok, lost, busy, no_signal (section 6.11)."""
+        previous, self.mic = self.mic, state
+        if state == previous:
+            return
+        log.info("microphone %s", state)
+        if state in ("lost", "busy"):
+            abort = getattr(self._pipeline, "abort", None)
+            if abort is not None:
+                abort("mic")
+            self._echo.reset()
+        self._bus.publish(InputState(getattr(self._pipeline, "state", "idle"), state, self._paused))  # type: ignore[arg-type]
+
+    def _on_commands_changed(self, event: CommandsChanged) -> None:
+        self._pipeline.reload()
+
+    def _on_power(self, event: PowerState) -> None:
+        if event.state == "suspend":
+            abort = getattr(self._pipeline, "abort", None)
+            if abort is not None:
+                abort("mic")
+        elif event.state == "resume":
+            self._source.close()
+            self._source.open()
+            self._echo.reset()
+
+    def _emit(self, request: Request) -> None:
+        self._bus.publish(
+            RequestReceived(
+                request.request_id,
+                request.source,
+                request.command_id,
+                request.data,
+                request.aborted,
+                request.speech_after_pause,
+            )
+        )
+
+
+class TextInput:
+    """Input source ``text`` (ARC-9): the same request without audio; neither pauses output nor ducks."""
+
+    def __init__(self, bus: EventBus) -> None:
+        self._bus = bus
+        self._ids = itertools.count(1)
+
+    def submit(self, command_id: str, text: str | None, language: str | None) -> str:
+        request_id = f"text-{next(self._ids)}"
+        data = RequestData(text, language) if text else None
+        self._bus.publish(RequestReceived(request_id, "text", command_id, data))
+        return request_id
+
+
+def builtin_trap_words(builtin_sets: Mapping[str, Any], extra: Sequence[str]) -> Callable[[str], list[str]]:
+    """Trap words of a command language: the shipped list plus the setting's own (CMD-24)."""
+
+    def words(language: str) -> list[str]:
+        shipped = list((builtin_sets.get(language) or {}).get("trap_words", []))
+        return shipped + [w for w in extra if w not in shipped]
+
+    return words

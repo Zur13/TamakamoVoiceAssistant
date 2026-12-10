@@ -24,6 +24,9 @@ trap_words: [
 prompts:
   explain: "The user said \"explain more\" about the previous answer and added no request. Decide what the user wants; usually it is a more detailed explanation of that answer. Reply in {answer_language}."
   explain_with_data: "The user said \"explain more\" about the previous answer and added a request: \"{data}\". Decide what the user wants, for example a more detailed explanation or an answer to a follow-up question about that answer. Reply in {answer_language}."
+  # CMD-8: translation templates, editable per command (action.params.prompt). The recognition hint is off.
+  translate: "Translate the following text from {from_language} into {to_language}. Reply with the translation only.\n\n{data}"
+  translate_explain: "Translate the following text from {from_language} into {to_language}, then briefly explain any words or grammar a learner may not know. Mark every part that is not in {to_language} with its language tag.\n\n{data}"
 # Translate wizard (CMD-6, LNG-8): phrase templates and the forms of language names they use.
 # A template names a form as {from_<form>} (source language) or {to_<form>} (target language).
 translate:

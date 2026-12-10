@@ -1,0 +1,427 @@
+# SPDX-FileCopyrightText: 2026 Tamakamo Voice Assistant contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Composition root: ordered start-up, provider wiring, application state (D1, section 6.1 step 4, RUN-1).
+
+Only this package knows every module. ``App.start`` builds them in order: clock, bus, log, settings,
+localisation, consents and registry, components, platform services, history, LLM, commands, output,
+input. Listening starts only once the minimum (microphone, command recogniser, VAD, wake detector) is
+installed (FRS-12); otherwise the state is ``not_configured`` and everything else works.
+"""
+
+import importlib.metadata
+import logging
+import sys
+import threading
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from tamakamo.commands.actions import ActionRegistry, BuiltinActions, LlmEnvironment
+from tamakamo.commands.dispatcher import Dispatcher
+from tamakamo.commands.records import CommandRecord, CommandsFile, builtin_commands
+from tamakamo.commands.scripts import ScriptRunner, ScriptsFile
+from tamakamo.components.catalog import Catalog, CatalogError, load_catalog
+from tamakamo.components.manager import ComponentManager
+from tamakamo.contracts.events import (
+    AppState,
+    InputState,
+    PlatformCommand,
+    RequestCancel,
+    RequestFinished,
+    RequestStageChanged,
+    SpeechState,
+)
+from tamakamo.core.bus import EventBus
+from tamakamo.core.clock import SessionClock
+from tamakamo.core.consents import FileConsentStore
+from tamakamo.core.files import load_yaml_file
+from tamakamo.core.languages import english_name
+from tamakamo.core.locale import Locales
+from tamakamo.core.log import AppLog, LogHandler
+from tamakamo.core.paths import AppPaths, expand_path
+from tamakamo.core.registry import ProviderRegistry
+from tamakamo.core.responses import ResponseFiles
+from tamakamo.core.settings import SettingsStore
+from tamakamo.history import HistoryFile
+from tamakamo.input.echo import EchoStage
+from tamakamo.input.gpu_probe import GpuProbe, ProbeVersions
+from tamakamo.input.pipeline import Engines, PhraseCommandDataPipeline
+from tamakamo.input.providers import dtw, sherpa_kws, silero, speex, vosk
+from tamakamo.input.providers.faster_whisper import recognizer as whisper
+from tamakamo.input.service import InputContext, TextInput, VoiceInput
+from tamakamo.input.sources import WasapiSource
+from tamakamo.llm import LlmService
+from tamakamo.llm.providers import lmstudio
+from tamakamo.output.player import Player
+from tamakamo.output.providers.piper import PiperSynthesizer, voice_from_setting
+from tamakamo.output.speech import SpeechSink
+from tamakamo.platform.audiohost import DeviceWatcher, PortAudioHost
+from tamakamo.platform.hotkeys import WindowsHotkeys
+from tamakamo.platform.process import JobProcessRunner
+from tamakamo.platform.system import WindowsSystemProbe
+
+log = logging.getLogger(__name__)
+
+ModelLocator = Callable[[str, str | None], list[Path]]
+"""(component kind, app language or None) -> installed component folders, preferred first."""
+
+
+@dataclass
+class AppOptions:
+    paths: AppPaths
+    catalog_file: Path | None = None
+    models_dir: Path | None = None
+    models: ModelLocator | None = None
+    audio_source: Any = None
+    player: Any = None
+    hotkeys: bool = True
+    watch_devices: bool = True
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+def catalog_locator(catalog: Catalog, store: ComponentManager) -> ModelLocator:
+    def locate(kind: str, language: str | None) -> list[Path]:
+        out = []
+        for component in catalog.by_kind(kind):
+            if language is not None and language not in component.app_languages:
+                continue
+            path = store.path(component.id)
+            if path is not None:
+                out.append(path)
+        return out
+
+    return locate
+
+
+class AppStateTracker:
+    """Application state (section 7, RUN-1) assembled from input, requests and speech."""
+
+    def __init__(self, bus: EventBus, configured: Callable[[], bool]) -> None:
+        self._bus = bus
+        self._configured = configured
+        self._input = InputState("idle", "ok", False)
+        self._open: set[str] = set()
+        self._speaking = False
+        self._state: str | None = None
+        self._lock = threading.Lock()
+
+    def start(self) -> None:
+        self._bus.subscribe(
+            "app-state",
+            {"input.state": self._on_input, "request.stage": self._on_stage, "request.finished": self._on_finished,
+             "speech.state": self._on_speech},  # fmt: skip
+        )
+        self.refresh()
+
+    def _on_input(self, event: InputState) -> None:
+        self._input = event
+        self.refresh()
+
+    def _on_stage(self, event: RequestStageChanged) -> None:
+        if event.stage == "working":
+            self._open.add(event.request_id)
+            self.refresh()
+
+    def _on_finished(self, event: RequestFinished) -> None:
+        self._open.discard(event.request_id)
+        self.refresh()
+
+    def _on_speech(self, event: SpeechState) -> None:
+        self._speaking = event.speaking
+        self.refresh()
+
+    def current(self) -> str:
+        if not self._configured():
+            return "not_configured"
+        event = self._input
+        if event.paused:
+            return "paused"
+        if event.mic == "busy":
+            return "mic_busy"
+        if event.mic == "no_signal":
+            return "no_signal"
+        if event.mic == "lost":
+            return "error"
+        if event.state != "idle":
+            return event.state
+        if self._open:
+            return "speaking" if self._speaking else "processing"
+        return "idle"
+
+    def refresh(self) -> None:
+        with self._lock:
+            state = self.current()
+            if state == self._state:
+                return
+            self._state = state
+        self._bus.publish(AppState(state, "microphone" if state == "error" else None))  # type: ignore[arg-type]
+
+
+class App:
+    """The running app. Fields are public for the console, tests and (stage 3) the UI."""
+
+    def __init__(self, options: AppOptions) -> None:
+        self.options = options
+        self.paths = options.paths
+        self.voice: VoiceInput | None = None
+        self.text: TextInput | None = None
+        self._closers: list[Callable[[], None]] = []
+
+    # --- start-up -----------------------------------------------------------------------------------
+
+    def start(self) -> None:
+        paths, opts = self.paths, self.options
+        self.clock = SessionClock()
+        self.bus = EventBus(self.clock)
+        self._closers.append(self.bus.close)
+        self.settings = SettingsStore(paths.settings_file, self.bus)
+        self.settings.load()
+        get = self.settings.get
+        self.log = AppLog(paths.logs_dir, self.clock, log_text=lambda: bool(get("privacy.log_text", False)))
+        self.log.attach(self.bus)
+        handler = LogHandler(self.log)
+        logging.getLogger("tamakamo").addHandler(handler)
+        logging.getLogger("tamakamo").setLevel(logging.INFO)
+        self._closers.append(lambda: logging.getLogger("tamakamo").removeHandler(handler))
+
+        self.locales = Locales(paths.locales_dir, paths.user_locales_dir)
+        self.locales.load()
+        self.responses = ResponseFiles(paths.responses_dir, paths.user_responses_file,
+                                       default_mode=lambda: str(get("responses.mode", "words")))  # fmt: skip
+        self.responses.load()
+        self.consents = FileConsentStore(paths.consents_file)
+        self.registry = ProviderRegistry(self.consents, offline_only=lambda: bool(get("privacy.offline_only", True)))
+
+        catalog_file = opts.catalog_file or paths.catalog_file
+        try:
+            self.catalog = load_catalog(catalog_file) if catalog_file.is_file() else Catalog(())
+        except CatalogError as exc:
+            log.error("catalog invalid: %d problems", len(exc.problems))
+            self.catalog = Catalog(())
+        models_dir = opts.models_dir or expand_path(str(get("components.models_dir")))
+        versions = {"ctranslate2": _version("ctranslate2")}
+        self.components = ComponentManager(self.catalog, models_dir, bus=self.bus, engine_versions=versions)
+        self._closers.append(self.components.close)
+        self.models: ModelLocator = opts.models or catalog_locator(self.catalog, self.components)
+
+        self.process_runner = JobProcessRunner()
+        self.system = WindowsSystemProbe(lambda: models_dir)
+        self.audio_host = PortAudioHost(self.bus)
+        if opts.watch_devices:
+            self.watcher = DeviceWatcher(lambda kind, default_changed: self.audio_host.reinitialize(kind, default_changed))
+            self.watcher.start()
+            self._closers.append(self.watcher.close)
+
+        self.history = HistoryFile(paths.history_file, self.bus, enabled=bool(get("history.enabled", True)),
+                                   save_to_disk=bool(get("history.save_to_disk", True)),
+                                   max_entries=int(get("history.max_entries", 1000)))  # fmt: skip
+        self._closers.append(self.history.close)
+
+        self._start_llm()
+        self._start_commands()
+        self._start_output()
+        self._start_input()
+
+        self.app_state = AppStateTracker(self.bus, configured=lambda: self.voice is not None)
+        self.app_state.start()
+        self.bus.subscribe("app", {"platform.command": self._on_platform_command})
+        if opts.hotkeys:
+            self.hotkeys = WindowsHotkeys(self.bus)
+            for action in ("stop", "pause_listening"):
+                reason = self.hotkeys.bind(action, str(get(f"hotkeys.{action}", "")))
+                if reason is not None:
+                    log.warning("hotkey for %s not active (%s)", action, reason)
+            self._closers.append(self.hotkeys.close)
+        log.info("app started; listening: %s", self.voice is not None)
+
+    def _start_llm(self) -> None:
+        get = self.settings.get
+        self.registry.register(lmstudio.DESCRIPTOR, lmstudio.make_factory(None))
+        llm_settings = dict(get("llm.settings", {}) or {})
+        try:
+            provider = self.registry.create("llm", str(get("llm.provider", "lmstudio")), llm_settings)
+        except Exception as exc:  # noqa: BLE001 - without an LLM the other commands work (FRS-13)
+            log.warning("LLM provider not created (%s)", type(exc).__name__)
+            self.llm = None
+            return
+        context = int(llm_settings.get("context_length", 8192))
+        self.llm = LlmService(provider, str(get("llm.model", "")), context, bus=self.bus,
+                              recognition_hint=lambda: bool(get("llm.prompt.recognition_hint", True)))  # fmt: skip
+        self._closers.append(self.llm.close)
+        if get("llm.model"):
+            threading.Thread(target=self.llm.ensure_ready, name="llm-ready", daemon=True).start()
+
+    def _builtin_set(self, language: str) -> dict[str, Any]:
+        path = self.paths.builtin_dir / f"{language}.yaml"
+        return load_yaml_file(path).data if path.is_file() else {}
+
+    def _start_commands(self) -> None:
+        get = self.settings.get
+        language = str(get("languages.command", "en"))
+        self.builtin = self._builtin_set(language)
+        english = self._builtin_set("en")
+        titles = {cid: self.locales.text(f"command.title.{cid}", str(get("ui.language", "en"))) for cid in
+                  ("echo", "question", "repeat", "explain", "stop")}  # fmt: skip
+        self.commands_file = CommandsFile(self.paths.commands_file)
+        self.commands_file.load(builtin_commands(self.builtin, language, titles))
+        self.scripts = ScriptsFile(self.paths.scripts_file)
+        self.scripts.load()
+        self.script_runner = ScriptRunner(self.process_runner)
+        prompts = {**english.get("prompts", {}), **self.builtin.get("prompts", {})}
+        env = None
+        if self.llm is not None:
+            env = LlmEnvironment(
+                service=self.llm,
+                output_languages=lambda: list(get("languages.output", ["en"])),
+                primary_data=lambda: (get("languages.data", ["en"]) or ["en"])[0],
+                script_voices=lambda: dict(get("languages.script_voices", {}) or {}),
+                prompts=lambda: prompts,
+                english_name=english_name,
+                commands=lambda: self.commands_file.current,
+            )
+        self.actions = ActionRegistry([BuiltinActions(env, self.scripts, self.script_runner)])
+        self.dispatcher = Dispatcher(
+            self.bus, lambda: self.commands_file.current, self.actions, self.history, self.script_runner,
+            primary_data=lambda: (get("languages.data", ["en"]) or ["en"])[0],
+            readiness=self._readiness,
+            ui_language=lambda: str(get("ui.language", "en")),
+            history_enabled=lambda: bool(get("history.enabled", True)),
+        )  # fmt: skip
+        self.dispatcher.start()
+        self._closers.append(lambda: self.script_runner.kill_all("exit"))
+        self.text = TextInput(self.bus)
+
+    def _readiness(self, command: CommandRecord) -> str | None:
+        """CMD-7: what a command lacks: ``no_provider`` (LLM), ``no_component`` (voice, recogniser)."""
+        get = self.settings.get
+        if command.action_type.startswith("llm.") and (self.llm is None or not get("llm.model")):
+            return "no_provider"
+        primary_out = (get("languages.output", ["en"]) or ["en"])[0]
+        if command.speak and command.action_type != "core.stop":
+            answer = command.answer_language((get("languages.data", ["en"]) or ["en"])[0], primary_out)
+            if self._voice_for(answer) is None:
+                return "no_component"
+        return None
+
+    def _voice_for(self, language: str) -> str | None:
+        voices = self.settings.get("output.voices", {}) or {}
+        return voice_from_setting(voices.get(language)) if language in voices else None
+
+    def _start_output(self) -> None:
+        get = self.settings.get
+        self.player = self.options.player or Player(self.audio_host, lambda: get("audio.output_device", "auto"), clock=self.clock)
+        if self.options.player is None:
+            self.audio_host.subscribe(self.player)
+            self._closers.append(self.player.close)
+        voices = lambda: [v for v in (voice_from_setting(x) for x in (get("output.voices", {}) or {}).values()) if v]  # noqa: E731
+        self.synthesizer = PiperSynthesizer(self.components, voices)
+        self.speech = SpeechSink(
+            self.bus, self.synthesizer, self.player, self.responses, self.clock,
+            voice_for=self._voice_for,
+            primary_output=lambda: (get("languages.output", ["en"]) or ["en"])[0],
+            cue_setting=lambda name: (bool(get(f"cues.{name}.enabled", True)), str(get(f"cues.{name}.sound", "") or "")),
+            cue_volume=lambda: float(get("cues.volume", 0.5)),
+            wake_phrase=lambda: str(get("wake.phrase", "")),
+        )  # fmt: skip
+        self.speech.start()
+        self._closers.append(self.speech.close)
+
+    def _start_input(self) -> None:
+        """FRS-12: listening needs a microphone, a command recogniser, VAD and a wake detector."""
+        get = self.settings.get
+        language = str(get("languages.command", "en"))
+        vad_dirs = self.models("vad", None)
+        command_dirs = self.models("command_recognizer", language)
+        embedding_dirs = self.models("wake_embedding", None)
+        kws_dirs = self.models("wake_kws", None)
+        if not vad_dirs or not command_dirs or not (embedding_dirs or kws_dirs):
+            log.warning("listening not started: the minimum components are missing (FRS-12)")
+            return
+        detectors = []
+        if embedding_dirs:
+            detectors.append(dtw.create({}, embedding_dirs[0], self.paths.wake_samples_dir))
+        if kws_dirs:
+            gigaspeech = next((d for d in kws_dirs if "zh" not in d.name.lower()), kws_dirs[0])
+            zh_en = next((d for d in kws_dirs if "zh" in d.name.lower()), None)
+            detectors.append(sherpa_kws.create({}, gigaspeech, zh_en))
+        guard = dict((get("input.pipeline_settings", {}) or {}).get("command_guard", {}) or {})
+        recognizer = vosk.create(guard, command_dirs[0])
+        data = self._data_recognizer()
+        engines = Engines(silero.create({}, vad_dirs[0]), silero.create({}, vad_dirs[0]), detectors, recognizer, data)
+        source = self.options.audio_source or WasapiSource(self.audio_host, lambda: get("audio.input_device", "auto"))
+        canceller = speex.create(self.paths.speexdsp_dll) if get("audio.echo_canceller", "speex") == "speex" else None
+        echo = EchoStage(source, self.clock, canceller)
+        if hasattr(self.player, "subscribe"):
+            self.player.subscribe(echo)
+        trap = list(self.builtin.get("trap_words", [])) + list(guard.get("trap_words", []) or [])
+        pipeline = PhraseCommandDataPipeline(get("input.pipeline_settings", {}) or {}, engines)
+        ctx = InputContext(
+            phrases=self.dispatcher, components=self.components, providers=self.registry, events=self.bus, llm=self.llm,
+            language=lambda: str(get("languages.command", "en")), trap_words_source=lambda: trap,
+            mic_state=lambda: self.voice.mic if self.voice else "ok", engines=lambda: engines,
+        )  # fmt: skip
+        self.voice = VoiceInput(self.bus, source, echo, pipeline, ctx)
+        if hasattr(source, "_on_state"):
+            source._on_state = self.voice.on_mic_state
+        self.voice.start()
+        self._closers.append(self.voice.close)
+        self._closers.append(pipeline.close)
+
+    def _data_recognizer(self) -> Any:
+        get = self.settings.get
+        dirs = self.models("data_recognizer", None)
+        if not dirs:
+            log.warning("no data recogniser installed: commands with data give recognition_failed")
+            return None
+        gpu = self.system.gpu()
+        runtime = self.models("gpu_runtime", None)
+        probe = GpuProbe(self.process_runner, self.components)
+        decision = probe.decide(
+            versions=ProbeVersions(_version("ctranslate2"), "12.9.2.10" if runtime else None,
+                                   gpu.driver if gpu else None, gpu.name if gpu else None, gpu.arch if gpu else None),
+            gpu_runtime_id=None, model_dir=dirs[0],
+        )  # fmt: skip
+        device = decision.device if runtime else "cpu"
+        settings = dict((get("input.engine_settings", {}) or {}).get("data_recognizer", {}) or {})
+        try:
+            return whisper.create(settings, dirs[0], device, runtime[0] if runtime and device == "cuda" else None)
+        except Exception as exc:  # noqa: BLE001 - listening works without data recognition
+            log.warning("data recogniser not loaded (%s)", type(exc).__name__)
+            return None
+
+    # --- commands from the tray and hotkeys ---------------------------------------------------------
+
+    def _on_platform_command(self, event: PlatformCommand) -> None:
+        if event.action == "stop":
+            self.bus.publish(RequestCancel("key"))
+        elif event.action == "pause_listening" and self.voice is not None:
+            self.voice.set_paused(not self.voice.paused)
+        elif event.action == "exit":
+            threading.Thread(target=self.stop, name="exit", daemon=True).start()
+
+    # --- shutdown -----------------------------------------------------------------------------------
+
+    def stop(self) -> None:
+        """Exit: everything stops, background tasks too (CMD-26)."""
+        if getattr(self, "bus", None) is not None:
+            self.bus.publish(RequestCancel("exit"))
+            self.bus.flush(2.0)
+        for close in reversed(self._closers):
+            try:
+                close()
+            except Exception:  # noqa: BLE001 - every closer runs
+                log.exception("shutdown step failed")
+        self._closers.clear()
+
+
+def _version(package: str) -> str | None:
+    try:
+        return importlib.metadata.version(package)
+    except importlib.metadata.PackageNotFoundError:
+        return None
+
+
+def describe(app: App) -> Mapping[str, Any]:
+    """A short status for the console."""
+    return {"listening": app.voice is not None, "llm": app.llm is not None, "python": sys.version.split()[0]}

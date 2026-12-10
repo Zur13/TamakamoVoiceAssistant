@@ -1,0 +1,14 @@
+en	Setting up a virtual environment
+en	Sure! Here's how to set up a virtual environment for your new project:
+en	1. Install Python 3.12 from.
+en	2. Open a terminal and run python -m venv .venv.
+en	3. Activate it:
+en	On Windows: .venv\Scripts\activate
+en	On macOS or Linux: source .venv/bin/activate
+en	4. Install the packages with pip install -r requirements.txt.
+NOTE	en
+en	Tip: keep the .venv folder out of version control!
+NOTE	en
+en	For more details see the official tutorial or write to.
+en	It usually takes ~5 min, and steps 1..3 are needed only once… That's it
+counts	{"code_block": 1, "table": 1, "rule": 1, "heading": 1, "quote": 1, "list": 6, "link": 1, "url": 2, "inline_code": 5, "emphasis": 6, "emoji": 2, "punctuation": 2, "empty": 10}

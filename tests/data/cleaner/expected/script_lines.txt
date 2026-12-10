@@ -1,0 +1,7 @@
+en	Backup started at 02:00.
+en	Copied 1 245 files (3.4 GB) to D:\Backup\2024-05-01.
+en	Warning: 2 files were skipped.
+ru	Резервная копия готова: 12 файлов, 1,5 ГБ.
+en	CPU 45%, RAM 6.2/16 GB, disk C: 120 GB free
+en	Done!
+counts	{}

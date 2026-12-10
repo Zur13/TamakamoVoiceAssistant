@@ -1,0 +1,13 @@
+{
+  "_comment": "Saved model answers with formatting (architecture 6.15 Tests). language: the answer language (all parts in it); scripts: the language of each script when parts follow the letters' scripts (section 5.4 rule 1). expected/<name>.txt holds the spoken parts, notes and counts of the script-split answer.",
+  "en_setup.md": {"language": "en", "scripts": {"Latin": "en", "Cyrillic": "ru"}},
+  "en_html.md": {"language": "en", "scripts": {"Latin": "en", "Cyrillic": "ru"}},
+  "ru_cable.md": {"language": "ru", "scripts": {"Latin": "en", "Cyrillic": "ru"}},
+  "ru_unterminated.md": {"language": "ru", "scripts": {"Latin": "en", "Cyrillic": "ru"}},
+  "ru_blocks_in_a_row.md": {"language": "ru", "scripts": {"Latin": "en", "Cyrillic": "ru"}},
+  "it_ricetta.md": {"language": "it", "scripts": {"Latin": "it", "Cyrillic": "ru"}},
+  "en_plain.txt": {"language": "en", "scripts": {"Latin": "en", "Cyrillic": "ru"}},
+  "ru_plain.txt": {"language": "ru", "scripts": {"Latin": "en", "Cyrillic": "ru"}},
+  "it_plain.txt": {"language": "it", "scripts": {"Latin": "it", "Cyrillic": "ru"}},
+  "script_lines.txt": {"language": "en", "scripts": {"Latin": "en", "Cyrillic": "ru"}}
+}

@@ -18,7 +18,11 @@ dependencies = [
     "ctranslate2==4.9.2",
     "faster-whisper==1.2.1",
     "numpy==2.5.5",
+    "piper-tts==1.9.0",
     "pyyaml==6.0.4",
+    "sherpa-onnx==2.0.3",
+    "sounddevice==0.5.6",
+    "vosk==0.3.45",
 ]
 
 [project.urls]
@@ -93,6 +97,9 @@ source_modules = [
     "tamakamo.llm", "tamakamo.output", "tamakamo.components", "tamakamo.ui", "tamakamo.app",
 ]
 forbidden_modules = ["ctypes", "winreg", "_winapi", "msvcrt", "subprocess", "multiprocessing"]
+# The rule is about direct use: app may import platform, which uses these. Feature modules cannot reach
+# them through platform anyway: the independence contract forbids importing platform.
+allow_indirect_imports = true
 # Listed exceptions (architecture 3.3 rule 4, ARC-12): native libraries loaded by full path inside the
 # provider that uses them.
 ignore_imports = [

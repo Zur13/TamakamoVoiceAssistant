@@ -23,6 +23,8 @@ class LlmRequest:
     ``command_prompt`` empty: ``user_text`` is the request. ``allowed_languages`` is the output
     profile (LNG-1, LNG-7). Script-voice maps go from a script name (``latin``, ``cyrillic``) to a
     language (LNG-13 steps 2 and 4). ``history`` is oldest first and may be empty (HIS-5).
+    ``command_prompt`` arrives filled by ``commands`` (``{data}`` and the language names substituted);
+    the service never parses it again.
     """
 
     user_text: str
@@ -36,6 +38,8 @@ class LlmRequest:
     action_type: str = "llm.answer"
     """Selects the optional service prompt parts (the recognition hint is only for ``llm.answer`` and
     ``llm.explain``, section 5.4)."""
+    request_id: str | None = None
+    """The command request: ``llm.first_token`` and cancellation by ``request.cancel`` use it."""
 
 
 @dataclass(frozen=True, slots=True)

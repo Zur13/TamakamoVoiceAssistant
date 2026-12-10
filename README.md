@@ -2,7 +2,7 @@
 
 An offline voice assistant for Windows 11. Say "Hey Tamakamo", then a command and, if the command needs it, the text it works on. The app recognises the command, runs it (usually a request to a local LLM in [LM Studio](https://lmstudio.ai/)) and speaks the answer. Speech recognition, the LLM and speech synthesis all run on your computer.
 
-**Status: early development (stage 1 of the implementation plan).** The repository holds the design documents for version 1 and the foundation code: contracts, event bus, settings, log, localisation, component downloads, the process launcher, the system check and the GPU probe. The app does not run yet, and there is nothing to install.
+**Status: early development (stage 2 of the implementation plan, in progress).** The repository holds the design documents for version 1 and the code so far: the foundation (contracts, event bus, settings, log, localisation, component downloads, process launcher, system check, GPU probe) and the request-to-answer core (commands, scripts, history, the LLM service for LM Studio, speech output, hotkeys) and the audio side (microphone capture with recovery, echo cancellation with the project-built speexdsp library, the wake phrase, command and data recognition, Piper synthesis, the player), tested on their own and end to end on recorded speech. A developer console runs the voice loop (`python -m tamakamo`); the tray, the main screen, the setup wizard and the installer come in later stages, so there is nothing to install yet.
 
 ## Planned for version 1
 
@@ -34,6 +34,14 @@ uv run lint-imports
 ```
 
 `lint-imports` checks the module boundaries of the architecture (section 3.3); the tests also run it on copies of the code with deliberate violations.
+
+The echo canceller needs the speexdsp library, built from the sources in `third_party/speexdsp` (Visual Studio Build Tools with C++):
+
+```powershell
+powershell -NoProfile -File tools\build_speexdsp.ps1
+```
+
+Live tests with real models are skipped unless these variables are set: `TAMAKAMO_TEST_MODELS` (VAD, wake and command models), `TAMAKAMO_TEST_AUDIO` (recorded test sessions) and `TAMAKAMO_TEST_DEV_MODELS` (a folder filled by `tools/dev_models.py`, which downloads a few models through the app's own component manager).
 
 ## AI assistance
 

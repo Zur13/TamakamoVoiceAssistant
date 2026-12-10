@@ -73,7 +73,8 @@ class PlaybackListener(Protocol):
     """``EchoStage``; thread-safe, non-blocking, records only (section 5.2, "Playback reference")."""
 
     def started(self, playback_id: str, device: str, device_time: float | None = None) -> int:
-        """The device took the first block. Returns the silence samples the player plays first."""
+        """The device took the first block. Returns the silence the player plays first, in 16 kHz
+        reference samples; that silence is not part of the reference."""
         ...
 
     def chunk(self, playback_id: str, samples: np.ndarray) -> None:

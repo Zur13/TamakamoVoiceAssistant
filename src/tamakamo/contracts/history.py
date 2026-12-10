@@ -80,8 +80,9 @@ class HistoryStore(Protocol):
         ``before``: only entries older than this entry id."""
         ...
 
-    def last_answer(self) -> HistoryEntry | None:
-        """HIS-6: the exchange "repeat" replays when nothing sounds."""
+    def last_answer(self, exclude: str | None = None) -> HistoryEntry | None:
+        """HIS-6: the exchange "repeat" replays when nothing sounds; ``exclude``: the request id it
+        replaces (section 6.9)."""
         ...
 
     def explain_source(self, exclude: str | None) -> HistoryEntry | None:

@@ -103,7 +103,7 @@ SETTINGS_SCHEMA = Obj(
                 "response": Obj({"sound": Str(default="chime")}),
             }
         ),
-        "hotkeys": Obj({"stop": Str(default="Ctrl+Alt+Space"), "pause_listening": Str(default="Ctrl+Alt+M")}),
+        "hotkeys": Obj({"stop": Str(default="Ctrl+Alt+S"), "pause_listening": Str(default="Ctrl+Alt+M")}),
         "wake": Obj({"phrase": Str(default="Hey Tamakamo")}),
         "input": Obj(
             {

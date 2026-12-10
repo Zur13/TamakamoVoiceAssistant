@@ -39,6 +39,12 @@ class AudioHost(Protocol):
         """WASAPI endpoints and defaults."""
         ...
 
+    def device_index(self, kind: Literal["input", "output"], name: str | None) -> tuple[int, str, bool] | None:
+        """PortAudio index, full endpoint name and ``is_default`` of a WASAPI endpoint: by exact full
+        name, or the Windows default with ``name`` None; None while it is not listed. Valid until the
+        next ``reinitialize``."""
+        ...
+
     def subscribe(self, holder: AudioStreamHolder) -> None: ...
 
     def reinitialize(self) -> None:
