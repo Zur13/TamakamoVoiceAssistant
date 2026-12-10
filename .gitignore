@@ -1,0 +1,65 @@
+# The repository never admits models, voices, recordings, logs, history or run data (REL-8).
+
+# Python, environments and caches
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.import_linter_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# Models, voices and component downloads
+models/
+*.onnx
+*.ort
+*.bin
+*.safetensors
+*.part
+*.part.json
+installed.json
+
+# Recordings, samples and audio test sets (synthetic data is kept as generation scripts)
+*.wav
+*.flac
+*.mp3
+*.ogg
+*.opus
+*.pcm
+recordings/
+wake_samples/
+testdata/
+
+# Logs, history and run data
+logs/
+*.log
+/history/
+history.jsonl
+runs/
+echo.json
+ducking.json
+wizard.json
+
+# Native build output (the speexdsp DLL is built, never committed)
+*.dll
+*.lib
+*.exp
+*.obj
+*.pdb
+*.ilk
+
+# Built installers
+installer/out/
+*.exe
+*.msi
+
+# Personal and local files
+.env
+.claude/settings.local.json
+*.local.yaml

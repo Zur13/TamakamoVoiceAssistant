@@ -1,0 +1,101 @@
+[project]
+name = "tamakamo"
+version = "0.1.0.dev0"
+description = "Offline voice assistant for Windows 11: wake phrase, voice commands, local LLM and speech"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.12,<3.13"
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Environment :: Win32 (MS Windows)",
+    "Operating System :: Microsoft :: Windows :: Windows 11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Multimedia :: Sound/Audio :: Speech",
+]
+# Runtime dependencies are pinned exactly (NFR-7); uv.lock pins the whole tree.
+dependencies = [
+    "numpy==2.5.5",
+]
+
+[project.urls]
+Repository = "https://github.com/Zur13/TamakamoVoiceAssistant"
+
+[build-system]
+requires = ["uv_build>=0.11.30,<0.12"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+
+[dependency-groups]
+dev = [
+    "import-linter>=2.17",
+    "pytest>=9.2.0",
+]
+
+# Boundary check (architecture 3.3, ARC-2). tests/test_boundaries.py runs it on the real tree and on
+# copies with a deliberate violation of each rule.
+[tool.importlinter]
+root_package = "tamakamo"
+include_external_packages = true
+exclude_type_checking_imports = false
+
+[[tool.importlinter.contracts]]
+id = "contracts-pure"
+name = "contracts import nothing else from tamakamo"
+type = "forbidden"
+source_modules = ["tamakamo.contracts"]
+forbidden_modules = [
+    "tamakamo.core", "tamakamo.input", "tamakamo.commands", "tamakamo.history", "tamakamo.llm",
+    "tamakamo.output", "tamakamo.components", "tamakamo.ui", "tamakamo.platform", "tamakamo.app",
+]
+
+[[tool.importlinter.contracts]]
+id = "core-on-contracts"
+name = "core imports only contracts"
+type = "forbidden"
+source_modules = ["tamakamo.core"]
+forbidden_modules = [
+    "tamakamo.input", "tamakamo.commands", "tamakamo.history", "tamakamo.llm",
+    "tamakamo.output", "tamakamo.components", "tamakamo.ui", "tamakamo.platform", "tamakamo.app",
+]
+
+[[tool.importlinter.contracts]]
+id = "features-independent"
+name = "feature modules never import each other"
+type = "independence"
+modules = [
+    "tamakamo.input", "tamakamo.commands", "tamakamo.history", "tamakamo.llm",
+    "tamakamo.output", "tamakamo.components", "tamakamo.ui", "tamakamo.platform",
+]
+
+[[tool.importlinter.contracts]]
+id = "app-is-root"
+name = "nothing imports app"
+type = "forbidden"
+source_modules = [
+    "tamakamo.contracts", "tamakamo.core", "tamakamo.input", "tamakamo.commands", "tamakamo.history",
+    "tamakamo.llm", "tamakamo.output", "tamakamo.components", "tamakamo.ui", "tamakamo.platform",
+]
+forbidden_modules = ["tamakamo.app"]
+
+[[tool.importlinter.contracts]]
+id = "windows-in-platform"
+name = "Windows APIs and processes only in platform"
+type = "forbidden"
+source_modules = [
+    "tamakamo.contracts", "tamakamo.core", "tamakamo.input", "tamakamo.commands", "tamakamo.history",
+    "tamakamo.llm", "tamakamo.output", "tamakamo.components", "tamakamo.ui", "tamakamo.app",
+]
+forbidden_modules = ["ctypes", "winreg", "_winapi", "msvcrt", "subprocess", "multiprocessing"]
+# Listed exceptions (architecture 3.3 rule 4, ARC-12): native libraries loaded by full path inside the
+# provider that uses them.
+ignore_imports = [
+    "tamakamo.input.providers.speex -> ctypes",
+    "tamakamo.input.providers.speex.** -> ctypes",
+    "tamakamo.input.providers.faster_whisper -> ctypes",
+    "tamakamo.input.providers.faster_whisper.** -> ctypes",
+]
+unmatched_ignore_imports_alerting = "none"
