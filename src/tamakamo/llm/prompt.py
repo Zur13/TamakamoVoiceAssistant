@@ -25,6 +25,7 @@ from tamakamo.contracts.history import HistoryEntry
 from tamakamo.contracts.llm import LlmRequest
 from tamakamo.core.languages import english_name, primary_subtag
 from tamakamo.core.template import Template, TemplateError
+from tamakamo.llm import examples as prompt_examples
 
 PROMPT_FILE = Path(__file__).with_name("service_prompt.txt")
 
@@ -38,11 +39,18 @@ PART_LETTERS = {ENVIRONMENT: "e", RECOGNITION_HINT: "a", STYLE: "b", LANGUAGES: 
 HINT_ACTION_TYPES = frozenset({"llm.answer", "llm.explain"})
 """Action types whose prompt carries the recognition hint (a); ``llm.translate`` does not (CMD-8)."""
 
-PROMPT_NAMES = frozenset({"answer_language", "languages"})
+PROMPT_NAMES = frozenset({"answer_language", "languages", "inline_example", "examples"})
 """Placeholders of the service prompt file."""
 
 MAX_PROMPT_TOKENS = 600
+"""LLM-14: the service prompt stays within 600 tokens of the reference models' tokenizers."""
+PROMPT_CHARS_PER_TOKEN = 3.5
+"""Bound for the build check of ``MAX_PROMPT_TOKENS``: the lowest characters-per-token ratio measured
+on the reference models (3.9 for the prototype's prompt with Russian examples, 4.5-4.7 for English
+text, on Mistral Small 3.2); the live test measures real tokens."""
 CHARS_PER_TOKEN = 2
+"""HIS-5 budget rule (history, context length): one token is about two characters; it errs on the safe
+side, which the context budget needs."""
 
 # Labels of the request text (sent to the model, English, architecture 6.9).
 PREVIOUS_QUESTION = "Previous question: "
@@ -58,6 +66,11 @@ _VERSION_RE = re.compile(r"^version:\s*(\d+)\s*$")
 def estimate_tokens(text: str) -> int:
     """Tokens of a text by the app's rule: one token is about two characters (HIS-5)."""
     return -(-len(text) // CHARS_PER_TOKEN)
+
+
+def prompt_token_bound(text: str) -> int:
+    """Upper bound of the service prompt's real tokens for the LLM-14 size check."""
+    return -int(-len(text) // PROMPT_CHARS_PER_TOKEN)
 
 
 class PromptError(ValueError):
@@ -104,9 +117,13 @@ class PromptBuilder:
 
     def build(self, req: LlmRequest, recognition_hint: bool) -> str:
         """The service prompt of one request, all placeholders filled in."""
+        codes = tag_codes(req.allowed_languages, req.answer_language)
+        inline, dialogues = prompt_examples.build(primary_subtag(req.answer_language), codes)
         values = {
             "answer_language": english_name(req.answer_language),
             "languages": language_list(req.allowed_languages, req.answer_language),
+            "inline_example": inline,
+            "examples": dialogues,
         }
         parts = self.parts(req.action_type, recognition_hint)
         return "\n".join(self._sections[name].template.render(values) for name in parts)

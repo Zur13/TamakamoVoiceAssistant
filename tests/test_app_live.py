@@ -93,14 +93,21 @@ def app_voice_id(synth) -> str:  # type: ignore[no-untyped-def]
 
 
 LANGUAGES = {
-    "ru": ("piper-ru_ru-denis-medium", "vosk-small-ru", "эхо", "сегодня хорошая погода", ("хорош", "погод")),
-    "en": ("piper-en_us-joe-medium", None, "echo", "the weather is nice today", ("weather", "nice")),
+    "ru": ("piper-ru_ru-denis-medium", "vosk-small-ru", "эхо", "сегодня хорошая погода", ("хорош", "погод"), ("хорош", "погод")),
+    "en": ("piper-en_us-joe-medium", None, "echo", "the weather is nice today", ("weather", "nice"), ("weather", "nice")),
+    # needs TAMAKAMO_TEST_LLM_MODEL: the question goes to LM Studio and the answer is spoken
+    "en-question": ("piper-en_us-joe-medium", None, "question", "what is the capital of italy", ("capital", "italy"), ("rome",)),
 }
+LLM_MODEL = os.environ.get("TAMAKAMO_TEST_LLM_MODEL", "")
 
 
-@pytest.mark.parametrize("language", sorted(LANGUAGES))
-def test_echo_end_to_end(language: str, tmp_path: Path) -> None:
-    voice, vosk_folder, command, data_text, expected = LANGUAGES[language]
+@pytest.mark.parametrize("case", sorted(LANGUAGES))
+def test_voice_request_end_to_end(case: str, tmp_path: Path) -> None:
+    voice, vosk_folder, command, data_text, expected, answer_words = LANGUAGES[case]
+    language = case.split("-")[0]
+    command_id = {"эхо": "echo"}.get(command, command)  # the spoken phrase -> the command id
+    if command == "question" and not LLM_MODEL:
+        pytest.skip("set TAMAKAMO_TEST_LLM_MODEL for the LLM question")
     root = dev_root()
     proto = need_model("vad").parent
     testdata = need_audio()
@@ -115,6 +122,7 @@ def test_echo_end_to_end(language: str, tmp_path: Path) -> None:
         "output": {"voices": {language: voice}},
         "audio": {"echo_canceller": "speex"},
         "history": {"enabled": True, "save_to_disk": True, "max_entries": 100},
+        "llm": {"model": LLM_MODEL, "settings": {"context_length": 8192}},
     }), encoding="utf-8")  # fmt: skip
     models = root / "models"
     by_kind: dict[str, list[Path]] = {
@@ -150,7 +158,7 @@ def test_echo_end_to_end(language: str, tmp_path: Path) -> None:
     app.start()
     try:
         assert app.voice is not None, "listening did not start"
-        deadline = time.monotonic() + 120
+        deadline = time.monotonic() + 180
         finished: list = []  # type: ignore[type-arg]
         while time.monotonic() < deadline:
             app.bus.flush(1.0)
@@ -164,12 +172,12 @@ def test_echo_end_to_end(language: str, tmp_path: Path) -> None:
         app.stop()
     log = [json.loads(line) for line in (paths.logs_dir / "tamakamo.jsonl").read_text(encoding="utf-8").splitlines()]
     received = [r for r in log if r["kind"] == "request.received" and r.get("command_id")]
-    assert received and received[0]["command_id"] == "echo", received
+    assert received and received[0]["command_id"] == command_id, received
     assert received[0]["data"]["text"] is None and received[0]["data"]["text_len"] > 5  # the log holds no text (SEC-3)
     history = [json.loads(line) for line in paths.history_file.read_text(encoding="utf-8").splitlines()]
     heard = history[-1]["data"]["text"].lower()
     assert all(word in heard for word in expected), heard
-    assert history[-1]["status"] == "done" and history[-1]["command_id"] == "echo"
+    assert history[-1]["status"] == "done" and history[-1]["command_id"] == command_id
     # What the app said, transcribed back.
     spoken = np.concatenate([s for s in player.sounds if s.size > 0.5 * RATE])
     from faster_whisper import WhisperModel
@@ -178,7 +186,7 @@ def test_echo_end_to_end(language: str, tmp_path: Path) -> None:
     segments, _ = model.transcribe(spoken, language=language, beam_size=1)
     said = "".join(s.text for s in segments).lower()
     print(f"\nheard: {heard!r}; the app said: {said!r}")
-    assert all(word in said for word in expected), said
+    assert all(word in said for word in answer_words), said
 
 
 def _events(app: App, topic: str) -> list:  # type: ignore[type-arg]

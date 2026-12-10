@@ -19,6 +19,7 @@ from tamakamo.llm.prompt import (
     PromptError,
     answer_text,
     estimate_tokens,
+    prompt_token_bound,
     exchange_text,
     final_message,
     format_input,
@@ -69,7 +70,7 @@ def test_shipped_prompt_is_versioned_with_environment_first(builder: PromptBuild
 def test_prompt_stays_within_600_tokens(builder: PromptBuilder, profile: tuple[str, ...]) -> None:
     for action in ACTION_TYPES:
         text = builder.build(request(allowed_languages=profile, answer_language=profile[0], action_type=action), True)
-        assert estimate_tokens(text) <= MAX_PROMPT_TOKENS, (profile, action, len(text))
+        assert prompt_token_bound(text) <= MAX_PROMPT_TOKENS, (profile, action, len(text))
 
 
 @pytest.mark.parametrize("action", ACTION_TYPES)

@@ -1,0 +1,81 @@
+# SPDX-FileCopyrightText: 2026 Tamakamo Voice Assistant contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Example data for part (c) of the service prompt (LLM-14, LNG-7; architecture 5.4). The builder makes,
+# for the command's answer language A and the other output languages B1, B2 (profile order):
+#   - an inline example: a sentence in A with one word in B1, each in its own tag pair;
+#   - three short dialogues as in the prototype's tested prompt: a question answered in A with phrases
+#     in B1 and B2, a question answered in A alone, a question answered in B1 because the user asks so.
+# A language without data here gets the rules of part (c) without examples; a language is added by
+# data only. Segment parts: A = the answer language, B1/B2 = other output languages.
+#
+# Placeholders inside texts: {thanks_X}, {station_X}, {in_X} for X in a, b1, b2; {In_X} is {in_X}
+# with a capital first letter.
+version: 1
+languages:
+  en:
+    thanks: "thank you"
+    station: "Where is the station?"
+    capital: "The capital of Spain is Madrid."
+    colosseum: "The Colosseum is a huge amphitheatre in the centre of Rome, built almost two thousand years ago."
+    in: {en: "in English", ru: "in Russian", de: "in German", it: "in Italian", es: "in Spanish", fr: "in French"}
+    word_means: [[A, "The word "], [B1, "{thanks_b1}"], [A, " means \"{thanks_a}\"."]]
+    ask_station: "How do you say \"where is the station\" {in_b1}, and {in_b2}?"
+    answer_station: [[A, "{In_b1}: "], [B1, "{station_b1}"], [A, " And {in_b2}: "], [B2, "{station_b2}"]]
+    ask_colosseum: "Tell me in a few words what the Colosseum is."
+    ask_only: "Answer only {in_b1}: what is the capital of Spain?"
+  ru:
+    thanks: "спасибо"
+    station: "Где вокзал?"
+    capital: "Столица Испании — Мадрид."
+    colosseum: "Колизей — это огромный амфитеатр в центре Рима, построенный почти две тысячи лет назад."
+    in: {en: "по-английски", ru: "по-русски", de: "по-немецки", it: "по-итальянски", es: "по-испански", fr: "по-французски"}
+    word_means: [[A, "Слово "], [B1, "{thanks_b1}"], [A, " означает «{thanks_a}»."]]
+    ask_station: "Как {in_b1} сказать «где вокзал», а как {in_b2}?"
+    answer_station: [[A, "{In_b1} это звучит так: "], [B1, "{station_b1}"], [A, " А {in_b2} так: "], [B2, "{station_b2}"]]
+    ask_colosseum: "Расскажи в двух словах, что такое Колизей."
+    ask_only: "Ответь только {in_b1}: как называется столица Испании?"
+  de:
+    thanks: "danke"
+    station: "Wo ist der Bahnhof?"
+    capital: "Die Hauptstadt Spaniens ist Madrid."
+    colosseum: "Das Kolosseum ist ein riesiges Amphitheater im Zentrum Roms, erbaut vor fast zweitausend Jahren."
+    in: {en: "auf Englisch", ru: "auf Russisch", de: "auf Deutsch", it: "auf Italienisch", es: "auf Spanisch", fr: "auf Französisch"}
+    word_means: [[A, "Das Wort "], [B1, "{thanks_b1}"], [A, " bedeutet „{thanks_a}“."]]
+    ask_station: "Wie sagt man „Wo ist der Bahnhof?“ {in_b1}, und wie {in_b2}?"
+    answer_station: [[A, "{In_b1}: "], [B1, "{station_b1}"], [A, " Und {in_b2}: "], [B2, "{station_b2}"]]
+    ask_colosseum: "Erzähl mir kurz, was das Kolosseum ist."
+    ask_only: "Antworte nur {in_b1}: Wie heißt die Hauptstadt Spaniens?"
+  it:
+    thanks: "grazie"
+    station: "Dov'è la stazione?"
+    capital: "La capitale della Spagna è Madrid."
+    colosseum: "Il Colosseo è un enorme anfiteatro nel centro di Roma, costruito quasi duemila anni fa."
+    in: {en: "in inglese", ru: "in russo", de: "in tedesco", it: "in italiano", es: "in spagnolo", fr: "in francese"}
+    word_means: [[A, "La parola "], [B1, "{thanks_b1}"], [A, " significa «{thanks_a}»."]]
+    ask_station: "Come si dice «dov'è la stazione» {in_b1}, e {in_b2}?"
+    answer_station: [[A, "{In_b1} si dice: "], [B1, "{station_b1}"], [A, " E {in_b2}: "], [B2, "{station_b2}"]]
+    ask_colosseum: "Dimmi in breve che cos'è il Colosseo."
+    ask_only: "Rispondi solo {in_b1}: qual è la capitale della Spagna?"
+  es:
+    thanks: "gracias"
+    station: "¿Dónde está la estación?"
+    capital: "La capital de España es Madrid."
+    colosseum: "El Coliseo es un enorme anfiteatro en el centro de Roma, construido hace casi dos mil años."
+    in: {en: "en inglés", ru: "en ruso", de: "en alemán", it: "en italiano", es: "en español", fr: "en francés"}
+    word_means: [[A, "La palabra "], [B1, "{thanks_b1}"], [A, " significa «{thanks_a}»."]]
+    ask_station: "¿Cómo se dice «dónde está la estación» {in_b1}, y {in_b2}?"
+    answer_station: [[A, "{In_b1} se dice: "], [B1, "{station_b1}"], [A, " Y {in_b2}: "], [B2, "{station_b2}"]]
+    ask_colosseum: "Dime en pocas palabras qué es el Coliseo."
+    ask_only: "Responde solo {in_b1}: ¿cuál es la capital de España?"
+  fr:
+    thanks: "merci"
+    station: "Où est la gare ?"
+    capital: "La capitale de l'Espagne est Madrid."
+    colosseum: "Le Colisée est un immense amphithéâtre au centre de Rome, construit il y a presque deux mille ans."
+    in: {en: "en anglais", ru: "en russe", de: "en allemand", it: "en italien", es: "en espagnol", fr: "en français"}
+    word_means: [[A, "Le mot "], [B1, "{thanks_b1}"], [A, " signifie « {thanks_a} »."]]
+    ask_station: "Comment dit-on « où est la gare » {in_b1}, et {in_b2} ?"
+    answer_station: [[A, "{In_b1}, on dit : "], [B1, "{station_b1}"], [A, " Et {in_b2} : "], [B2, "{station_b2}"]]
+    ask_colosseum: "Dis-moi en quelques mots ce qu'est le Colisée."
+    ask_only: "Réponds uniquement {in_b1} : quelle est la capitale de l'Espagne ?"
