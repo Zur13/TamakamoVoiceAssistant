@@ -63,7 +63,7 @@ a:visited { color: var(--link); }
 }
 .brand { display: flex; align-items: center; gap: 1rem; text-decoration: none; color: var(--text); }
 .brand:visited { color: var(--text); }
-.brand-logo { width: 64px; height: 64px; filter: drop-shadow(0 0 10px rgba(66, 232, 244, 0.35)); }
+.brand-logo { height: 64px; width: auto; filter: drop-shadow(0 0 10px rgba(66, 232, 244, 0.3)); }
 .brand-divider { width: 1px; align-self: stretch; margin: 0.4rem 0.2rem; background: rgba(234, 240, 255, 0.35); }
 .brand-text { display: flex; flex-direction: column; line-height: 1.12; }
 .brand-name { font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; font-size: 1.9rem; font-weight: 600; }
@@ -275,7 +275,7 @@ input[type="file"]::file-selector-button { font: inherit; color: var(--text); ba
 @media (max-width: 760px) {
   .settings { grid-template-columns: 1fr; }
   .side-nav { position: static; flex-direction: row; flex-wrap: wrap; }
-  .brand-logo { width: 48px; height: 48px; }
+  .brand-logo { height: 48px; }
   .brand-name { font-size: 1.5rem; }
 }
 

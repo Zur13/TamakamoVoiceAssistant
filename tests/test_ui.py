@@ -265,7 +265,7 @@ class Client:
 
 
 def test_pages_need_no_token_but_carry_a_strict_policy(rig: Rig) -> None:
-    types = {"/static/background.png": "image/png", "/static/logo.svg": "image/svg+xml", "/static/icons.css": "text/css; charset=utf-8"}
+    types = {"/static/background.png": "image/png", "/static/logo.png": "image/png", "/static/icons.css": "text/css; charset=utf-8"}
     for path, kind in types.items():
         status, _, response = rig.request("GET", path, token=False)
         assert status == 200 and response.getheader("Content-Type") == kind, path
