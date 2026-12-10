@@ -25,6 +25,8 @@
       <a href="#general" data-section="general" data-i18n="ui.page.general"></a>
       <a href="#audio" data-section="audio" data-i18n="ui.page.audio"></a>
       <a href="#wake" data-section="wake" data-i18n="ui.page.wake"></a>
+      <a href="#llm" data-section="llm" data-i18n="ui.page.llm"></a>
+      <a href="#responses" data-section="responses" data-i18n="ui.page.responses"></a>
       <a href="#hotkeys" data-section="hotkeys" data-i18n="ui.page.hotkeys"></a>
       <a href="#history" data-section="history" data-i18n="ui.page.history"></a>
       <a href="#log" data-section="log" data-i18n="ui.page.log"></a>
@@ -118,6 +120,82 @@
         <p class="hint" data-i18n="ui.wake.check_hint"></p>
         <div class="controls"><button type="button" id="check" class="secondary" data-i18n="ui.wake.check_start"></button></div>
         <p id="check-status" class="status-line" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <!-- LLM (LLM-1 ... LLM-6, LLM-12) -->
+    <section id="llm" class="panel settings-page" hidden>
+      <h2 data-i18n="ui.page.llm"></h2>
+      <div class="status-row llm-status">
+        <span id="llm-dot" class="dot" aria-hidden="true"></span>
+        <div><div id="llm-state" class="row-title"></div><div id="llm-state-hint" class="hint"></div></div>
+        <button type="button" id="llm-refresh" class="secondary" data-i18n="ui.llm.check_again"></button>
+      </div>
+      <div class="field">
+        <label for="llm-address" data-i18n="ui.llm.address"></label>
+        <div class="text-row">
+          <input id="llm-address" type="text" autocomplete="off" spellcheck="false">
+          <button type="button" id="llm-address-save" data-i18n="ui.save"></button>
+        </div>
+        <p id="llm-remote" class="warning-text" hidden data-i18n="ui.llm.remote"></p>
+      </div>
+      <div class="field">
+        <label for="llm-model" data-i18n="ui.llm.model"></label>
+        <select id="llm-model"></select>
+        <p id="llm-model-info" class="hint"></p>
+        <p id="llm-reasoning" class="warning-text" hidden data-i18n="ui.llm.reasoning_warning"></p>
+      </div>
+      <div class="field">
+        <label for="llm-context" data-i18n="ui.llm.context"></label>
+        <div class="text-row">
+          <input id="llm-context" type="number" min="1024" max="1048576" step="1024">
+          <button type="button" id="llm-context-save" class="secondary" data-i18n="ui.save"></button>
+        </div>
+        <p class="hint" data-i18n="ui.llm.context_hint"></p>
+      </div>
+      <div class="field">
+        <div class="label" data-i18n="ui.llm.test"></div>
+        <div class="controls"><button type="button" id="llm-test" data-i18n="ui.llm.test_run"></button></div>
+        <p id="llm-test-status" class="status-line" aria-live="polite"></p>
+        <p id="llm-test-answer" class="test-answer" hidden></p>
+      </div>
+      <div class="field">
+        <label class="check"><input type="checkbox" id="llm-hint"> <span data-i18n="ui.llm.recognition_hint"></span></label>
+        <p class="hint" data-i18n="ui.llm.recognition_hint_explain"></p>
+      </div>
+      <details id="llm-prompt"><summary data-i18n="ui.llm.prompt"></summary><pre></pre></details>
+    </section>
+
+    <!-- Responses and cues (RSP-3 ... RSP-6, RUN-3) -->
+    <section id="responses" class="panel settings-page" hidden>
+      <h2 data-i18n="ui.page.responses"></h2>
+      <div class="field">
+        <label for="response-mode" data-i18n="ui.responses.mode"></label>
+        <select id="response-mode">
+          <option value="words" data-i18n="ui.responses.mode.words"></option>
+          <option value="cue" data-i18n="ui.responses.mode.cue"></option>
+          <option value="both" data-i18n="ui.responses.mode.both"></option>
+        </select>
+        <label class="check"><input type="checkbox" id="speak-reason"> <span data-i18n="ui.responses.speak_reason"></span></label>
+      </div>
+      <div class="field">
+        <label for="response-language" data-i18n="ui.responses.language"></label>
+        <select id="response-language"></select>
+        <p class="hint" data-i18n="ui.responses.hint"></p>
+        <div id="response-rows"></div>
+      </div>
+      <h3 data-i18n="ui.cues.title"></h3>
+      <div class="range-row">
+        <label for="cue-volume" data-i18n="ui.cues.volume"></label>
+        <input type="range" id="cue-volume" min="0" max="100" step="5">
+        <output id="cue-volume-value"></output>
+      </div>
+      <div id="cue-rows"></div>
+      <div class="field">
+        <label for="cue-upload" data-i18n="ui.cues.upload"></label>
+        <input type="file" id="cue-upload" accept=".wav,audio/wav">
+        <p class="hint" data-i18n="ui.cues.upload_hint"></p>
+        <p id="cue-upload-status" class="status-line"></p>
       </div>
     </section>
 

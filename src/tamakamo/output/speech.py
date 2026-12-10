@@ -23,6 +23,7 @@ import logging
 import threading
 from collections import deque
 from collections.abc import Callable
+from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
@@ -103,6 +104,7 @@ class _Response:
     request_id: str
     code: str
     deferred: bool = False
+    language: str | None = None  # a preview in this language; None: the primary output language
 
 
 @dataclass
@@ -133,6 +135,7 @@ class SpeechSink:
         primary_output: Callable[[], str] = lambda: "en",
         cue_setting: Callable[[str], tuple[bool, str]] = lambda name: (True, ""),
         cue_volume: Callable[[], float] = lambda: 0.5,
+        user_sounds: Path | None = None,
         wake_phrase: Callable[[], str] = lambda: "Hey Tamakamo",
     ) -> None:
         self._bus = bus
@@ -144,6 +147,7 @@ class SpeechSink:
         self._primary = primary_output
         self._cue_setting = cue_setting
         self._cue_volume = cue_volume
+        self._user_sounds = user_sounds
         self._wake_phrase = wake_phrase
         self._cond = threading.Condition()
         self._answers: dict[str, _Answer] = {}
@@ -444,7 +448,7 @@ class SpeechSink:
         if cue.samples is not None:
             self._player.play(cue.samples, cue.rate, lambda: None)
             return
-        samples = cue_sound(cue.name) * float(self._cue_volume())
+        samples = cue_sound(cue.name, self._user_sounds) * float(self._cue_volume())
         self._player.play(samples, CUE_RATE, lambda: None)
 
     # --- previews (OutputAdmin): played by the app's player, so the echo canceller hears them -------
@@ -455,6 +459,12 @@ class SpeechSink:
             self._cues.append(_Cue(name, "preview"))
             self._cond.notify_all()
 
+    def preview_response(self, code: str, language: str) -> None:
+        """A standard response as it would sound in ``language`` (the Responses page, RSP-3)."""
+        with self._cond:
+            self._responses_q.append(_Response("preview", code, False, language))
+            self._cond.notify_all()
+
     def play_audio(self, samples: np.ndarray, rate: int) -> None:
         """Other audio as a preview (a wake sample); never sent to a page (section 5.5)."""
         with self._cond:
@@ -463,7 +473,7 @@ class SpeechSink:
 
     def _play_response(self, response: _Response) -> None:
         """Delivery rules of section 4.6: words, cue or both; a cue when it cannot be spoken."""
-        language = self._primary()
+        language = response.language or self._primary()
         text = self._responses.text(response.code, language)
         mode = self._responses.mode(response.code, language)
         voice = self._voice_for(language)

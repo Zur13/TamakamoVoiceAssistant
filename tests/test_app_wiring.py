@@ -180,3 +180,51 @@ def test_settings_pages_over_the_real_modules(tmp_path: Path) -> None:
         assert app.settings.get("history.max_entries") == 1
     finally:
         app.stop()
+
+
+def test_responses_and_cues_over_the_real_modules(tmp_path: Path) -> None:
+    """RSP-3: an uploaded WAV becomes a cue choice, plays through the app's player at the cue volume,
+    and an edited response lands in the user's responses.yaml."""
+    import base64
+    import http.client
+    import wave as wave_module
+
+    import numpy as np
+
+    paths = AppPaths(ROOT, tmp_path / "settings", tmp_path / "local")
+    player = FakePlayer(FakeSynth())
+    app = App(AppOptions(paths, catalog_file=tmp_path / "none.json", models_dir=tmp_path / "models", ui=True, ui_port=0,
+                         player=player, other_audio=NoOtherAudio(), hotkeys=False, watch_devices=False))  # fmt: skip
+    app.start()
+    try:
+        def call(method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
+            conn = http.client.HTTPConnection("127.0.0.1", app.ui.port, timeout=30)  # type: ignore[union-attr]
+            headers = {"X-Tamakamo-Token": app.ui.token, "Content-Type": "application/json"}  # type: ignore[union-attr]
+            conn.request(method, path, body=json.dumps(body) if body is not None else None, headers=headers)
+            response = conn.getresponse()
+            data = json.loads(response.read())
+            conn.close()
+            return response.status, data
+
+        wav = tmp_path / "bell.wav"
+        with wave_module.open(str(wav), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(16000)
+            w.writeframes((np.sin(np.arange(4000) / 5.0) * 20000).astype("<i2").tobytes())
+        status, body = call("POST", "/api/cues/sounds", {"name": "My Bell.wav", "data": base64.b64encode(wav.read_bytes()).decode()})
+        assert status == 200 and body["saved"] == "My-Bell.wav" and (paths.user_sounds_dir / "My-Bell.wav").is_file()
+        assert call("PUT", "/api/cues/listening", {"sound": "My-Bell.wav"})[0] == 200
+        sizes: list[int] = []
+        original = player.play
+        player.play = lambda samples, rate, on_start: sizes.append(samples.size) or original(samples, rate, on_start)  # type: ignore[method-assign]
+        call("POST", "/api/cues/listening/preview", {})
+        wait_for(lambda: bool(sizes))
+        assert sizes == [4000]  # the user's sound (0.25 s at 16 kHz), not a shipped cue
+        assert call("PUT", "/api/responses/en/busy", {"text": "Still busy"})[0] == 200
+        assert "Still busy" in paths.user_responses_file.read_text(encoding="utf-8")
+        assert app.responses.text("busy", "en") == "Still busy"
+        body = call("GET", "/api/llm")[1]
+        assert body["provider"] == "lmstudio" and body["status"]["state"] in ("available", "not_running", "not_found")
+    finally:
+        app.stop()

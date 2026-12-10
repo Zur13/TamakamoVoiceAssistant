@@ -66,7 +66,7 @@ h3 { margin-top: 0; }
 .muted { color: var(--muted); }
 .caption { color: var(--muted); font-size: 0.85rem; }
 
-button, select, input[type="text"], input[type="search"] {
+button, select, input[type="text"], input[type="search"], input[type="number"] {
   font: inherit; color: inherit; border-radius: 8px; border: 1px solid var(--line);
   background: var(--panel); padding: 0.4rem 0.8rem;
 }
@@ -197,3 +197,17 @@ summary { cursor: pointer; color: var(--accent); margin-top: 0.3rem; }
 
 a { color: var(--accent); }
 a:visited { color: var(--accent); }
+
+.llm-status { margin-bottom: 1rem; }
+.llm-status button { margin-left: auto; }
+.test-answer { background: var(--answer); padding: 0.5rem 0.75rem; border-radius: 10px; white-space: pre-wrap; }
+.response-row { border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.6rem; margin-top: 0.45rem; }
+.response-row.edited { border-color: var(--warn-text); }
+.response-head { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.35rem; flex-wrap: wrap; }
+.response-head .row-tools { margin-left: auto; }
+.response-text { width: 100%; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 0.35rem 0.5rem; resize: vertical; }
+.response-mode { padding: 0.15rem 0.4rem; font-size: 0.82rem; }
+.cue-row { margin-top: 0.4rem; }
+.cue-row .check { margin: 0; }
+.field .response-mode, .cue-row select { min-width: 0; width: auto; }
+.response-code { color: var(--muted); font-size: 0.78rem; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }

@@ -188,6 +188,175 @@
     }
   }
 
+  // --- LLM (LLM-1 ... LLM-6, LLM-12) ---------------------------------------------------------------
+
+  function sizeText(bytes) {
+    if (!bytes) return null;
+    return (bytes / 1024 ** 3).toFixed(1) + " GB";
+  }
+
+  function renderLlm(l) {
+    const state = l.available ? l.status.state : "not_running";
+    const shown = state === "not_running" && l.available && !l.installed ? "not_found" : state;
+    $("llm-dot").className = "dot " + (shown === "available" ? "state-idle" : "state-error");
+    $("llm-state").textContent = t("ui.llm.state." + shown);
+    $("llm-state-hint").textContent = shown === "available"
+      ? (l.status.model_loaded ? t("ui.llm.loaded", { model: l.status.model_loaded }) : t("ui.llm.none_loaded"))
+      : t("ui.llm.state_hint." + shown);
+    const address = $("llm-address");
+    if (document.activeElement !== address) address.value = l.address;
+    $("llm-remote").hidden = l.local !== false;
+    const select = $("llm-model");
+    const options = [el("option", { value: "", text: t("ui.llm.no_model") })];
+    for (const m of l.models || []) options.push(el("option", { value: m.id, text: m.title || m.id }));
+    if (l.model && !(l.models || []).some((m) => m.id === l.model)) options.push(el("option", { value: l.model, text: l.model }));
+    select.replaceChildren(...options);
+    select.value = l.model;
+    const chosen = (l.models || []).find((m) => m.id === l.model);
+    $("llm-model-info").textContent = chosen
+      ? [chosen.params, chosen.quantization, sizeText(chosen.size_bytes), t("ui.llm.max_context", { tokens: chosen.context }),
+         chosen.loaded ? t("ui.llm.is_loaded") : null, chosen.reasoning ? t("ui.llm.reasoning") : null].filter(Boolean).join(" · ")
+      : "";
+    $("llm-reasoning").hidden = !l.reasoning_warning;
+    const context = $("llm-context");
+    if (document.activeElement !== context) context.value = l.context_length;
+    $("llm-hint").checked = l.recognition_hint;
+    $("llm-test").disabled = !l.available;
+  }
+
+  async function loadLlm() {
+    renderLlm(await api("GET", "/api/llm"));
+    const prompt = await api("GET", "/api/llm/prompt");
+    $("llm-prompt").querySelector("pre").textContent = prompt.text;
+  }
+
+  async function testLlm() {
+    const status = $("llm-test-status");
+    const answer = $("llm-test-answer");
+    $("llm-test").disabled = true;
+    status.className = "status-line active";
+    status.textContent = t("ui.llm.testing");
+    answer.hidden = true;
+    try {
+      const r = await api("POST", "/api/llm/test");
+      if (r.error) {
+        status.className = "status-line bad";
+        status.textContent = t("ui.llm.test_failed", { error: t("response.code." + r.error) }) + (r.hint ? " " + t(r.hint) : "");
+      } else {
+        status.className = "status-line good";
+        status.textContent = t("ui.llm.test_ok", { first: r.first_piece_s, total: r.total_s, speed: r.chars_per_s ?? "—" });
+        answer.textContent = r.text;
+        answer.hidden = false;
+      }
+    } finally {
+      $("llm-test").disabled = false;
+    }
+  }
+
+  // --- Responses and cues (RSP-3 ... RSP-6) --------------------------------------------------------
+
+  let responses = null;
+
+  function textOf(value) {
+    return Array.isArray(value) ? value.join("\n") : value || "";
+  }
+
+  function renderResponses() {
+    const r = responses;
+    $("response-mode").value = r.mode;
+    $("speak-reason").checked = r.speak_reason;
+    const select = $("response-language");
+    const current = select.value || r.languages[0];
+    select.replaceChildren(...r.languages.map((code) => el("option", { value: code, text: t("language.name." + code) })));
+    select.value = r.languages.includes(current) ? current : r.languages[0];
+    const language = select.value;
+    const rows = (r.entries[language] || []).map((e) => {
+      const area = el("textarea", { rows: Array.isArray(e.text) ? Math.min(4, e.text.length) : 1, class: "response-text",
+        placeholder: t("ui.responses.no_text"), "aria-label": t("response.code." + e.code) });
+      area.value = textOf(e.text);
+      const mode = el("select", { class: "response-mode", "aria-label": t("ui.responses.mode") },
+        el("option", { value: "", text: t("ui.responses.mode.default") }),
+        ...["words", "cue", "both"].map((m) => el("option", { value: m, text: t("ui.responses.mode." + m) })));
+      mode.value = e.mode || "";
+      const save = () => {
+        const lines = area.value.split("\n").map((v) => v.trim()).filter(Boolean);
+        const text = lines.length === 0 ? null : lines.length === 1 ? lines[0] : lines;
+        api("PUT", "/api/responses/" + language + "/" + e.code, { text, mode: mode.value || null })
+          .then((result) => { responses = result; renderResponses(); }).catch(Tk.showError);
+      };
+      area.addEventListener("change", save);
+      mode.addEventListener("change", save);
+      return el("div", { class: "response-row" + (e.edited ? " edited" : "") },
+        el("div", { class: "response-head" },
+          el("strong", { text: t("response.code." + e.code) }),
+          el("span", { class: "response-code", text: e.code }),
+          e.edited ? el("span", { class: "badge status-warning", text: t("ui.responses.edited") }) : null,
+          el("span", { class: "row-tools" },
+            mode,
+            el("button", { type: "button", class: "small", text: t("ui.responses.listen"),
+              onclick: () => api("POST", "/api/responses/" + language + "/" + e.code + "/preview").catch(Tk.showError) }),
+            e.edited ? el("button", { type: "button", class: "small", text: t("ui.responses.restore"),
+              onclick: () => api("POST", "/api/responses/" + language + "/" + e.code + "/restore")
+                .then((result) => { responses = result; renderResponses(); }).catch(Tk.showError) }) : null)),
+        area);
+    });
+    $("response-rows").replaceChildren(...rows);
+  }
+
+  function renderCues(c) {
+    $("cue-volume").value = Math.round(c.volume * 100);
+    $("cue-volume-value").textContent = Math.round(c.volume * 100) + " %";
+    const sounds = c.sounds.shipped.map((s) => ({ value: s, text: t("ui.cues.sound." + s) }))
+      .concat(c.sounds.user.map((s) => ({ value: s, text: s })));
+    $("cue-rows").replaceChildren(...c.cues.map((cue) => {
+      const select = el("select", { "aria-label": t("ui.cues.cue." + cue.name) },
+        ...sounds.map((s) => el("option", { value: s.value, text: s.text })));
+      select.value = cue.sound;
+      select.addEventListener("change", () =>
+        api("PUT", "/api/cues/" + cue.name, { sound: select.value }).then(renderCues).catch(Tk.showError));
+      const toggle = cue.enabled === null ? el("span", { class: "hint", text: t("ui.cues.always") })
+        : el("input", { type: "checkbox", "aria-label": t("ui.cues.enabled") });
+      if (cue.enabled !== null) {
+        toggle.checked = cue.enabled;
+        toggle.addEventListener("change", () =>
+          api("PUT", "/api/cues/" + cue.name, { enabled: toggle.checked }).then(renderCues).catch(Tk.showError));
+      }
+      return el("div", { class: "row cue-row" },
+        el("label", { class: "check" }, toggle, el("span", { text: t("ui.cues.cue." + cue.name) })),
+        el("span", { class: "row-tools" }, select,
+          el("button", { type: "button", class: "small", text: t("ui.responses.listen"),
+            onclick: () => api("POST", "/api/cues/" + cue.name + "/preview").catch(Tk.showError) })));
+    }));
+  }
+
+  async function loadResponses() {
+    responses = await api("GET", "/api/responses");
+    renderResponses();
+    renderCues(await api("GET", "/api/cues"));
+  }
+
+  async function uploadSound(file) {
+    const status = $("cue-upload-status");
+    if (!file) return;
+    if (file.size > 1000000) {
+      status.className = "status-line bad";
+      status.textContent = t("ui.cues.upload_too_large");
+      return;
+    }
+    const buffer = new Uint8Array(await file.arrayBuffer());
+    let binary = "";
+    for (let i = 0; i < buffer.length; i += 0x8000) binary += String.fromCharCode(...buffer.subarray(i, i + 0x8000));
+    try {
+      const r = await api("POST", "/api/cues/sounds", { name: file.name, data: btoa(binary) });
+      status.className = "status-line good";
+      status.textContent = t("ui.cues.uploaded", { name: r.saved });
+      renderCues(await api("GET", "/api/cues"));
+    } catch (error) {
+      status.className = "status-line bad";
+      status.textContent = t("ui.cues.upload_failed");
+    }
+  }
+
   // --- Hotkeys -----------------------------------------------------------------------------------
 
   const KEY_NAMES = { Space: "Space", Enter: "Enter", Tab: "Tab", Backspace: "Backspace", Pause: "Pause", Insert: "Insert",
@@ -330,7 +499,7 @@
 
   // --- sections ------------------------------------------------------------------------------------
 
-  const loaders = { general: loadGeneral, audio: loadAudio, wake: loadWake, hotkeys: loadHotkeys,
+  const loaders = { general: loadGeneral, audio: loadAudio, wake: loadWake, llm: loadLlm, responses: loadResponses, hotkeys: loadHotkeys,
     history: loadHistorySettings, log: loadLog, system: loadSystem, about: loadAbout };
 
   function show(section) {
@@ -361,6 +530,24 @@
     $("record").addEventListener("click", () => record());
     $("delete-samples").addEventListener("click", () => api("POST", "/api/wake/samples/delete_all").then(loadWake).catch(Tk.showError));
     $("check").addEventListener("click", () => check());
+    $("llm-refresh").addEventListener("click", () => loadLlm().catch(Tk.showError));
+    $("llm-address-save").addEventListener("click", () =>
+      api("PUT", "/api/llm/address", { address: $("llm-address").value }).then((r) => r && renderLlm(r)).catch(Tk.showError));
+    $("llm-model").addEventListener("change", (e) => api("PUT", "/api/llm", { model: e.target.value }).then(renderLlm).catch(Tk.showError));
+    $("llm-context-save").addEventListener("click", () =>
+      api("PUT", "/api/llm", { context_length: parseInt($("llm-context").value, 10) }).then(renderLlm).catch(Tk.showError));
+    $("llm-hint").addEventListener("change", (e) =>
+      api("PUT", "/api/llm", { recognition_hint: e.target.checked }).then(renderLlm).catch(Tk.showError));
+    $("llm-test").addEventListener("click", () => testLlm().catch(Tk.showError));
+    $("response-mode").addEventListener("change", (e) =>
+      api("PUT", "/api/responses/settings", { mode: e.target.value }).then((r) => { responses = r; renderResponses(); }).catch(Tk.showError));
+    $("speak-reason").addEventListener("change", (e) =>
+      api("PUT", "/api/responses/settings", { speak_reason: e.target.checked }).then((r) => { responses = r; renderResponses(); }).catch(Tk.showError));
+    $("response-language").addEventListener("change", () => renderResponses());
+    $("cue-volume").addEventListener("input", (e) => ($("cue-volume-value").textContent = e.target.value + " %"));
+    $("cue-volume").addEventListener("change", (e) =>
+      api("PUT", "/api/cues", { volume: parseInt(e.target.value, 10) / 100 }).then(renderCues).catch(Tk.showError));
+    $("cue-upload").addEventListener("change", (e) => uploadSound(e.target.files[0]).catch(Tk.showError));
     $("hotkeys-restore").addEventListener("click", () => api("POST", "/api/hotkeys/restore").then(loadHotkeys).catch(Tk.showError));
     $("history-save").addEventListener("click", () => saveHistorySettings().catch(Tk.showError));
     $("log-refresh").addEventListener("click", () => loadLog().catch(Tk.showError));

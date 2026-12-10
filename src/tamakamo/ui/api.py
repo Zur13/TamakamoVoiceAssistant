@@ -63,6 +63,14 @@ class UiBackends:
     diagnostics: Callable[[], tuple[str, bytes]] | None = None
     """(file name, zip) without audio, history or request text (NFR-6)."""
     about: Callable[[], dict[str, Any]] = lambda: {}
+    llm_admin: Any = None
+    """``LlmAdmin``, or None when the LLM module is not wired."""
+    responses: Any = None
+    """``ResponseAdmin``."""
+    user_sounds: Callable[[], list[str]] = lambda: []
+    """File names of the user's cue sounds (``sounds`` in the settings folder)."""
+    save_user_sound: Callable[[str, bytes], str] | None = None
+    """Check and keep a user WAV as a cue sound; returns its file name, raises ``ValueError``."""
 
 
 def device_json(status: DeviceStatus | None) -> dict[str, Any] | None:

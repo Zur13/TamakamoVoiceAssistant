@@ -117,3 +117,32 @@ class ResponseCatalog(Protocol):
         ...
 
     def languages(self) -> list[str]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class ResponseEntry:
+    """One response of one language on the Responses page (RSP-3). ``text``: the user's text if edited,
+    else the shipped one; a tuple holds variants (RSP-7). ``mode``: the code's own mode, None for the
+    global ``responses.mode``."""
+
+    code: str
+    text: str | tuple[str, ...] | None
+    default_text: str | tuple[str, ...] | None
+    mode: str | None
+    default_mode: str | None
+    edited: bool
+
+
+class ResponseAdmin(Protocol):
+    """core -> ui: the user's response texts and modes, written to ``responses.yaml`` (RSP-3)."""
+
+    def entries(self, language: str) -> list[ResponseEntry]: ...
+
+    def set(self, language: str, code: str, text: str | list[str] | None, mode: str | None) -> list[str]:
+        """Replace the user's entry for ``code``; None leaves that field to the shipped file. Returns
+        the errors; nothing changes on errors."""
+        ...
+
+    def restore(self, language: str, code: str) -> None:
+        """"Restore default": the code leaves ``responses.yaml``."""
+        ...

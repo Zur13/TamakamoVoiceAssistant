@@ -157,6 +157,12 @@ class LlmService:
         return self._prompt
 
     @property
+    def provider(self) -> LlmProvider:
+        """The current provider, for the LLM page's model details (LLM-3)."""
+        with self._state:
+            return self._provider
+
+    @property
     def model_id(self) -> str:
         with self._state:
             return self._model

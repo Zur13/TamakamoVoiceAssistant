@@ -70,6 +70,9 @@ class CueOutput(FakeOutput):
     def play_audio(self, samples: Any, rate: int) -> None:
         self.cues.append(f"audio:{len(samples)}@{rate}")
 
+    def preview_response(self, code: str, language: str) -> None:
+        self.cues.append(f"preview:{code}:{language}")
+
 
 class Hotkeys:
     def __init__(self) -> None:

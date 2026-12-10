@@ -272,4 +272,6 @@ class SettingsApi:
 
 def all_routes(api: UiApi) -> list[Route]:
     """Every page route: the main screen and General page plus these settings pages."""
-    return api.routes() + SettingsApi(api).routes()
+    from tamakamo.ui.content_api import ContentApi
+
+    return api.routes() + SettingsApi(api).routes() + ContentApi(api).routes()

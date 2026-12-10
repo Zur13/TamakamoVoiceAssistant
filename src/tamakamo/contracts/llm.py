@@ -103,3 +103,56 @@ class LlmService(Protocol):
         ...
 
     def status(self) -> LlmStatus: ...
+
+
+@dataclass(frozen=True, slots=True)
+class LlmModelDetails:
+    """A model as the LLM page lists it (LLM-3)."""
+
+    id: str
+    title: str
+    max_context_length: int
+    loaded: bool
+    reasoning_capable: bool
+    size_bytes: int | None = None
+    quantization: str | None = None
+    params: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class LlmTestResult:
+    """The LLM page's test (LLM-4): the answer text, time to the first piece, total time and speed.
+    ``error`` is an ``LlmErrorCode`` or ``empty``; ``hint`` a locale key suggesting a cause."""
+
+    text: str
+    first_piece_s: float | None
+    total_s: float
+    chars_per_s: float | None
+    error: str | None = None
+    hint: str | None = None
+
+
+class LlmAdmin(Protocol):
+    """llm -> ui: the LLM page (LLM-2 ... LLM-6, LLM-12)."""
+
+    def status(self) -> LlmStatus: ...
+
+    def installed(self) -> bool:
+        """LM Studio is installed on this computer (tells "not found" from "server off", LLM-2)."""
+        ...
+
+    def models(self) -> list[LlmModelDetails]: ...
+
+    def is_local(self, address: str) -> bool: ...
+
+    def reasoning_warning(self) -> bool:
+        """The chosen model cannot turn reasoning off (LLM-6)."""
+        ...
+
+    def test(self, answer_language: str, languages: tuple[str, ...]) -> LlmTestResult:
+        """A short request through the service, outside history; blocks (it may load the model)."""
+        ...
+
+    def service_prompt(self, answer_language: str, languages: tuple[str, ...]) -> str:
+        """The read-only service prompt as an ``llm.answer`` request gets it (LLM-12)."""
+        ...

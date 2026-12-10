@@ -67,6 +67,7 @@ from tamakamo.platform.process import JobProcessRunner
 from tamakamo.platform.system import WindowsSystemProbe
 from tamakamo.platform.tray import WindowsTray
 from tamakamo.app import pages
+from tamakamo.llm.admin import LlmPageAdmin
 from tamakamo.input.samples import SampleStore
 from tamakamo.ui.api import UI_LANGUAGES, UiApi, UiBackends
 from tamakamo.ui.hub import PageHub
@@ -294,6 +295,23 @@ class App:
         if get("llm.model"):
             threading.Thread(target=self.llm.ensure_ready, name="llm-ready", daemon=True).start()
 
+    def _recreate_llm_provider(self) -> None:
+        """A new address or context length: the provider is created again; the service stays."""
+        get = self.settings.get
+        llm_settings = dict(get("llm.settings", {}) or {})
+        try:
+            provider = self.registry.create("llm", str(get("llm.provider", "lmstudio")), llm_settings)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("LLM provider not created (%s)", type(exc).__name__)
+            return
+        context = int(llm_settings.get("context_length", 8192))
+        if self.llm is None:
+            log.info("LLM provider created; LLM commands follow after a restart")
+            return
+        self.llm.set_provider(provider, context)
+        if get("llm.model"):
+            threading.Thread(target=self.llm.ensure_ready, name="llm-ready", daemon=True).start()
+
     def ui_language(self) -> str:
         language = str(self.settings.get("ui.language", "en"))
         return language if language in UI_LANGUAGES else "en"
@@ -325,6 +343,9 @@ class App:
             bind_hotkey=self.hotkeys.bind if self.hotkeys is not None else None,
             log_tail=self.log.tail, system_check=lambda: pages.system_check(self),
             diagnostics=lambda: pages.diagnostics(self), about=lambda: pages.about(self),
+            llm_admin=LlmPageAdmin(lambda: self.llm, lambda: self.llm.provider if self.llm is not None else None),
+            responses=self.responses, user_sounds=lambda: pages.user_sounds(self),
+            save_user_sound=lambda name, data: pages.save_user_sound(self, name, data),
         )  # fmt: skip
         api = UiApi(backends)
         hub = PageHub(self.bus, api, level=self.voice.level if self.voice is not None else None)
@@ -430,6 +451,7 @@ class App:
             cue_setting=lambda name: (bool(get(f"cues.{name}.enabled", True)), str(get(f"cues.{name}.sound", "") or "")),
             cue_volume=lambda: float(get("cues.volume", 0.5)),
             wake_phrase=lambda: str(get("wake.phrase", "")),
+            user_sounds=self.paths.user_sounds_dir,
         )  # fmt: skip
         self.speech.start()
         self._closers.append(self.speech.close)
@@ -525,6 +547,12 @@ class App:
         if "audio.echo_canceller" in keys and self.voice is not None:
             wanted = get("audio.echo_canceller", "speex") == "speex"
             self.voice.set_canceller(speex.create(self.paths.speexdsp_dll) if wanted else None)
+        if "llm.model" in keys and self.llm is not None:
+            self.llm.set_model(str(get("llm.model", "")))
+            if get("llm.model"):
+                threading.Thread(target=self.llm.ensure_ready, name="llm-ready", daemon=True).start()  # LLM-5
+        if any(k == "llm.provider" or k.startswith("llm.settings") for k in keys):
+            self._recreate_llm_provider()
         if keys & {"history.enabled", "history.save_to_disk", "history.max_entries"}:
             self.history.set_storage(bool(get("history.enabled", True)), bool(get("history.save_to_disk", True)),
                                      int(get("history.max_entries", 1000)))  # fmt: skip

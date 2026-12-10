@@ -35,7 +35,8 @@ log = logging.getLogger(__name__)
 DEFAULT_PORT = 47391
 PORTS_TO_TRY = 20
 STATIC_DIR = Path(__file__).with_name("static")
-MAX_BODY = 256 * 1024
+MAX_BODY = 2 * 1024 * 1024
+"""Room for a short user WAV sent as base64 (the Responses and cues page)."""
 DRAIN_LIMIT = 1024 * 1024  # a refused body is still read (up to this), or Windows resets the connection
 TOKEN_HEADER = "X-Tamakamo-Token"
 CONFIRM_HEADER = "X-Tamakamo-Confirm"

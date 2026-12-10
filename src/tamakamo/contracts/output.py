@@ -76,6 +76,10 @@ class OutputAdmin(Protocol):
         """Other audio as a preview (a wake sample): the pages never play sound (section 5.5)."""
         ...
 
+    def preview_response(self, code: str, language: str) -> None:
+        """A standard response as it sounds in ``language``, with that language's voice (RSP-3)."""
+        ...
+
 
 class PlaybackListener(Protocol):
     """``EchoStage``; thread-safe, non-blocking, records only (section 5.2, "Playback reference")."""

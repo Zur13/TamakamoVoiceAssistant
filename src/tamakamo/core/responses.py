@@ -17,18 +17,20 @@ from pathlib import Path
 from typing import Any
 
 from tamakamo.contracts.common import ResponseCode
-from tamakamo.contracts.core import ResponseMode
-from tamakamo.core.files import FileError, YamlDocument, load_yaml_file
+from tamakamo.contracts.core import ResponseEntry, ResponseMode
+from tamakamo.core.files import FileError, YamlDocument, atomic_write_text, dump_yaml, load_yaml_file
 from tamakamo.core.schema import LANGUAGE_RE
 
 log = logging.getLogger(__name__)
 
-RESPONSE_CODES: frozenset[str] = frozenset(typing.get_args(ResponseCode))
+RESPONSE_ORDER: tuple[str, ...] = typing.get_args(ResponseCode)
+RESPONSE_CODES: frozenset[str] = frozenset(RESPONSE_ORDER)
+MAX_TEXT = 500
 MODES = ("words", "cue", "both")
 
 
 class ResponseFiles:
-    """Contract ``ResponseCatalog``."""
+    """Contracts ``ResponseCatalog`` and ``ResponseAdmin``."""
 
     def __init__(
         self,
@@ -98,6 +100,66 @@ class ResponseFiles:
         with self._lock:
             return self._shipped.get(language, {}).get(code, {}).get("text")
 
+    # --- contract ResponseAdmin (RSP-3) -------------------------------------------------------------
+
+    def entries(self, language: str) -> list[ResponseEntry]:
+        with self._lock:
+            out = []
+            for code in RESPONSE_ORDER:
+                shipped = self._shipped.get(language, {}).get(code, {})
+                user = self._user.get(language, {}).get(code, {})
+                text = user.get("text", shipped.get("text"))
+                out.append(ResponseEntry(
+                    code, _frozen(text), _frozen(shipped.get("text")), user.get("mode", shipped.get("mode")),
+                    shipped.get("mode"), bool(user),
+                ))  # fmt: skip
+            return out
+
+    def set(self, language: str, code: str, text: str | list[str] | None, mode: str | None) -> list[str]:
+        if not isinstance(language, str) or not LANGUAGE_RE.match(language):
+            return ["language: invalid language code"]
+        if code not in RESPONSE_CODES:
+            return ["code: unknown response code"]
+        if mode is not None and mode not in MODES:
+            return ["mode: expected words, cue or both"]
+        entry: dict[str, Any] = {}
+        if text is not None:
+            variants = [text] if isinstance(text, str) else list(text)
+            variants = [" ".join(v.split()) for v in variants if isinstance(v, str) and v.strip()]
+            if not variants or any(len(v) > MAX_TEXT for v in variants):
+                return [f"text: expected 1 to {MAX_TEXT} characters per variant"]
+            entry["text"] = variants[0] if len(variants) == 1 else variants
+        if mode is not None:
+            entry["mode"] = mode
+        with self._lock:
+            user = {lang: dict(entries) for lang, entries in self._user.items()}
+            user.setdefault(language, {})
+            if entry:
+                user[language][code] = entry
+            else:
+                user[language].pop(code, None)
+            self._write_locked(user)
+        return []
+
+    def restore(self, language: str, code: str) -> None:
+        with self._lock:
+            if code not in self._user.get(language, {}):
+                return
+            user = {lang: dict(entries) for lang, entries in self._user.items()}
+            user[language].pop(code, None)
+            self._write_locked(user)
+
+    def _write_locked(self, user: dict[str, dict[str, dict[str, Any]]]) -> None:
+        user = {lang: entries for lang, entries in user.items() if entries}
+        if self._user_file is None:
+            self._user = user
+            return
+        text = "# Your standard response texts (architecture 4.6); written by the Responses page.\n"
+        text += dump_yaml({"version": 1, "responses": user})
+        atomic_write_text(self._user_file, text)
+        self._user = user
+        log.info("responses file written")
+
     def _field(self, code: str, language: str, name: str) -> Any:
         user = self._user.get(language, {}).get(code, {})
         if name in user:
@@ -155,3 +217,9 @@ def _parse_user(path: Path, doc: YamlDocument) -> dict[str, dict[str, dict[str, 
             raise FileError(path, f"responses.{language}: invalid language code", doc.line(f"responses.{language}"))
         out[language] = _parse_entries(path, doc, entries, f"responses.{language}")
     return out
+
+
+def _frozen(text: Any) -> str | tuple[str, ...] | None:
+    if isinstance(text, list):
+        return tuple(text)
+    return text if isinstance(text, str) else None

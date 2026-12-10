@@ -159,3 +159,34 @@ def about(app: "App") -> dict[str, Any]:
         "speexdsp": speexdsp.read_text(encoding="utf-8", errors="replace") if speexdsp.is_file() else None,
         "models": models,
     }
+
+
+def user_sounds(app: "App") -> list[str]:
+    """The user's cue sounds (RSP-3): WAV files in ``sounds`` of the settings folder."""
+    folder = app.paths.user_sounds_dir
+    return sorted(p.name for p in folder.glob("*.wav")) if folder.is_dir() else []
+
+
+def save_user_sound(app: "App", name: str, data: bytes) -> str:
+    """Check a WAV the page uploaded and keep it as a cue sound; ``ValueError`` if unusable."""
+    from tamakamo.output.cues import USER_NAME, read_user_sound
+
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "-", name.rsplit(".", 1)[0]).strip("-")[:36] or "sound"
+    file_name = f"{stem}.wav"
+    if not USER_NAME.match(file_name) or len(data) > MAX_SOUND_BYTES:
+        raise ValueError("too_large" if len(data) > MAX_SOUND_BYTES else "bad_name")
+    folder = app.paths.user_sounds_dir
+    folder.mkdir(parents=True, exist_ok=True)
+    tmp = folder / f".{file_name}.tmp"
+    tmp.write_bytes(data)
+    try:
+        read_user_sound(tmp)  # raises ValueError for anything that is not a usable WAV
+    except ValueError:
+        tmp.unlink(missing_ok=True)
+        raise
+    tmp.replace(folder / file_name)
+    log.info("user cue sound saved")
+    return file_name
+
+
+MAX_SOUND_BYTES = 1_000_000
