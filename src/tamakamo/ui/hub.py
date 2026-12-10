@@ -1,0 +1,156 @@
+# SPDX-FileCopyrightText: 2026 Tamakamo Voice Assistant contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Live updates for the open pages over WebSocket (architecture 5.5, section 6.12).
+
+Messages to a page (JSON): ``state`` (application state and listening pause), ``devices`` (input and
+output labels, sent when they change), ``tasks`` (running background tasks), ``history`` (a change,
+with the changed exchange), ``language`` (the interface language changed: reload the strings) and
+``level`` (raw-microphone level in dBFS, or null while idle). A page asks for the level with
+``{"type": "level", "on": true}``; only while some page asks is ``InputAdmin.level()`` read, about 10
+times a second (section 6.12). Level messages are never logged; no audio ever reaches this module.
+"""
+
+import json
+import logging
+import threading
+from collections.abc import Callable
+from typing import Any
+
+from tamakamo.contracts.core import EventBus, Subscription
+from tamakamo.contracts.events import AppState, HistoryChanged, InputState, SettingsChanged
+from tamakamo.ui.api import UiApi, entry_json
+from tamakamo.ui.websocket import WebSocket
+
+log = logging.getLogger(__name__)
+
+LEVEL_PERIOD_S = 0.1
+
+
+class PageHub:
+    def __init__(self, bus: EventBus, api: UiApi, level: Callable[[], float | None] | None = None) -> None:
+        self._bus = bus
+        self._api = api
+        self._level = level
+        self._lock = threading.Lock()
+        self._clients: dict[WebSocket, bool] = {}  # socket -> wants the level
+        self._devices: dict[str, Any] | None = None
+        self._level_thread: threading.Thread | None = None
+        self._stop = threading.Event()
+        self._subscription: Subscription | None = None
+
+    def start(self) -> None:
+        self._subscription = self._bus.subscribe("ui", {
+            "app.state": self._on_state,
+            "input.state": self._on_input,
+            "task.state": lambda _: self._broadcast({"type": "tasks", "tasks": self._api.task_list()}),
+            "history.changed": self._on_history,
+            "settings.changed": self._on_settings,
+            "audio.devices_changed": lambda _: self._push_devices(),
+        })  # fmt: skip
+
+    def close(self) -> None:
+        self._stop.set()
+        if self._subscription is not None:
+            self._subscription.close()
+        with self._lock:
+            clients = list(self._clients)
+            self._clients.clear()
+        for ws in clients:
+            ws.close()
+
+    # --- one page --------------------------------------------------------------------------------
+
+    def serve(self, ws: WebSocket) -> None:
+        """Runs on the connection's thread until the page goes away."""
+        with self._lock:
+            self._clients[ws] = False
+        try:
+            ws.send(json.dumps(self._state_message()))
+            ws.send(json.dumps({"type": "devices", **self._api.devices()}))
+            ws.send(json.dumps({"type": "tasks", "tasks": self._api.task_list()}))
+            while True:
+                text = ws.receive()
+                if text is None:
+                    break
+                self._on_message(ws, text)
+        finally:
+            with self._lock:
+                self._clients.pop(ws, None)
+
+    def _on_message(self, ws: WebSocket, text: str) -> None:
+        try:
+            message = json.loads(text)
+        except json.JSONDecodeError:
+            return
+        if isinstance(message, dict) and message.get("type") == "level":
+            with self._lock:
+                if ws in self._clients:
+                    self._clients[ws] = bool(message.get("on"))
+            self._ensure_level_thread()
+
+    # --- events ----------------------------------------------------------------------------------
+
+    def _state_message(self) -> dict[str, Any]:
+        return {"type": "state", "state": self._api.b.app_state(), "paused": self._api.paused()}
+
+    def _on_state(self, event: AppState) -> None:
+        self._broadcast({"type": "state", "state": event.state, "paused": self._api.paused()})
+
+    def _on_input(self, event: InputState) -> None:
+        self._broadcast({"type": "state", "state": self._api.b.app_state(), "paused": event.paused})
+        self._push_devices()
+
+    def _on_history(self, event: HistoryChanged) -> None:
+        message: dict[str, Any] = {"type": "history", "change": event.change, "entry_id": event.entry_id}
+        history = self._api.b.history
+        if event.entry_id is not None and event.change in ("added", "updated") and history is not None:
+            entry = history.entry(event.entry_id)
+            message["entry"] = entry_json(entry) if entry is not None else None
+        self._broadcast(message)
+
+    def _on_settings(self, event: SettingsChanged) -> None:
+        if "ui.language" in event.keys:
+            self._broadcast({"type": "language", "language": self._api.language()})
+        if any(key.startswith("audio.") for key in event.keys):
+            self._push_devices()
+
+    def _push_devices(self) -> None:
+        devices = self._api.devices()
+        with self._lock:
+            if devices == self._devices:
+                return
+            self._devices = devices
+        self._broadcast({"type": "devices", **devices})
+
+    def _broadcast(self, message: dict[str, Any], only_level: bool = False) -> None:
+        text = json.dumps(message, ensure_ascii=False)
+        with self._lock:
+            clients = [ws for ws, level in self._clients.items() if level or not only_level]
+        for ws in clients:
+            ws.send(text)
+
+    # --- input level (section 6.12) --------------------------------------------------------------
+
+    def _ensure_level_thread(self) -> None:
+        if self._level is None:
+            return
+        with self._lock:
+            wanted = any(self._clients.values())
+            running = self._level_thread is not None and self._level_thread.is_alive()
+            if not wanted or running:
+                return
+            self._level_thread = threading.Thread(target=self._level_loop, name="ui-level", daemon=True)
+            self._level_thread.start()
+
+    def _level_loop(self) -> None:
+        assert self._level is not None
+        while not self._stop.wait(LEVEL_PERIOD_S):
+            with self._lock:
+                if not any(self._clients.values()):
+                    self._level_thread = None
+                    return
+            try:
+                value = self._level()
+            except Exception:  # noqa: BLE001 - a failing read shows an idle meter
+                value = None
+            self._broadcast({"type": "level", "db": None if value is None else round(float(value), 1)}, only_level=True)

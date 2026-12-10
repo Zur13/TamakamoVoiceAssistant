@@ -478,6 +478,15 @@ def test_a_stream_that_cannot_open_returns_false_with_a_code(rig: Any, caplog: p
     assert rig.player.play(cosine(16000, 0.05), 16000, lambda: None) is True
 
 
+def test_a_host_error_is_logged_with_the_host_code_but_no_text() -> None:
+    import sounddevice as sd
+
+    exc = sd.PortAudioError("Unanticipated host error [MME error] Speakers (Room)", -9999, (13, -2004287480, "Speakers"))
+    assert player_module._error_code(exc) == "PortAudioError:-9999 host 0x88890008"
+    assert player_module._error_code(sd.PortAudioError("Invalid device", -9996)) == "PortAudioError:-9996"
+    assert player_module._error_code(sd.PortAudioError("x", -9999, (13, 0, ""))) == "PortAudioError:-9999"
+
+
 def test_a_failure_pauses_before_returning_so_the_sink_does_not_spin(rig: Any) -> None:
     rig.factory.fail.add(3)
     t0 = time.monotonic()

@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<!-- SPDX-FileCopyrightText: 2026 Tamakamo Voice Assistant contributors -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tamakamo</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/common.js" defer></script>
+  <script src="/static/main.js" defer></script>
+</head>
+<body data-title-key="ui.nav.main">
+  <header class="topbar">
+    <div class="brand"><img src="/static/icon.svg" alt="" width="22" height="22"><span data-i18n="ui.main.title">Tamakamo</span></div>
+    <nav><a data-page="/settings" data-i18n="ui.nav.settings">Settings</a></nav>
+  </header>
+  <div id="connection" class="banner warn" hidden data-i18n="ui.connection_lost"></div>
+  <div id="error" class="banner error" hidden></div>
+  <p id="no-token" class="notice" hidden data-i18n="ui.no_token"></p>
+
+  <main class="main-grid">
+    <div class="side-column">
+    <section class="panel status-panel" aria-live="polite">
+      <div class="status-row">
+        <span id="status-dot" class="dot" aria-hidden="true"></span>
+        <div>
+          <div class="caption" data-i18n="ui.status"></div>
+          <div id="status-label" class="status-label"></div>
+        </div>
+      </div>
+      <p id="not-configured" class="notice" hidden></p>
+      <div class="controls">
+        <button id="pause" type="button"></button>
+        <button id="stop" type="button" class="danger" data-i18n="ui.stop"></button>
+      </div>
+    </section>
+
+    <section class="panel devices-panel">
+      <div class="device">
+        <div class="caption" data-i18n="ui.input_device"></div>
+        <div id="input-device" class="device-name"></div>
+        <div class="meter" id="meter" role="meter" aria-valuemin="-60" aria-valuemax="0" data-i18n-label="ui.level">
+          <div class="meter-fill" id="meter-fill"></div>
+        </div>
+      </div>
+      <div class="device">
+        <div class="caption" data-i18n="ui.output_device"></div>
+        <div id="output-device" class="device-name"></div>
+        <div id="output-warning" class="warning-text" hidden data-i18n="ui.device_missing"></div>
+      </div>
+    </section>
+
+    <section class="panel tasks-panel">
+      <h2 data-i18n="ui.tasks"></h2>
+      <ul id="tasks" class="tasks"></ul>
+      <p id="no-tasks" class="muted" data-i18n="ui.tasks.none"></p>
+    </section>
+    </div>
+
+    <section class="panel history-panel">
+      <div class="history-head">
+        <h2 data-i18n="ui.history"></h2>
+        <form id="search-form" class="search" role="search">
+          <input id="search" type="search" data-i18n-placeholder="ui.history.search" data-i18n-label="ui.history.search">
+          <button type="submit" data-i18n="ui.history.search_go"></button>
+          <button type="button" id="search-clear" hidden data-i18n="ui.history.search_clear"></button>
+        </form>
+      </div>
+      <div class="history-tools">
+        <button type="button" id="new-dialog" data-i18n="ui.history.new_dialog"></button>
+        <button type="button" id="export" disabled data-i18n="ui.history.export"></button>
+        <button type="button" id="clear" class="danger-outline" data-i18n="ui.history.clear"></button>
+      </div>
+      <div id="chat" class="chat">
+        <button type="button" id="older" class="older" hidden data-i18n="ui.history.older"></button>
+        <div id="chat-items"></div>
+        <p id="chat-empty" class="muted" hidden></p>
+      </div>
+      <form id="text-form" class="text-form" hidden>
+        <label class="caption" for="text-input" data-i18n="ui.text.label"></label>
+        <div class="text-row">
+          <select id="text-command" data-i18n-label="ui.text.command"></select>
+          <input id="text-input" type="text" autocomplete="off" data-i18n-placeholder="ui.text.placeholder">
+          <button type="submit" data-i18n="ui.text.send"></button>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <dialog id="confirm-dialog">
+    <h3 data-i18n="ui.confirm.title"></h3>
+    <p class="effect"></p>
+    <div class="dialog-buttons">
+      <button type="button" class="cancel" data-i18n="ui.confirm.cancel"></button>
+      <button type="button" class="ok danger" data-i18n="ui.confirm.ok"></button>
+    </div>
+  </dialog>
+</body>
+</html>

@@ -12,6 +12,7 @@ Rules:
 """
 
 import copy
+import logging
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -19,6 +20,8 @@ from pathlib import Path
 from typing import Any
 
 from tamakamo.core.files import FileError, YamlDocument, atomic_write_text, dump_yaml, load_yaml, load_yaml_file
+
+log = logging.getLogger(__name__)
 
 FORMAT_VERSION = 1
 PRIMARY = "@primary"
@@ -290,10 +293,16 @@ def builtin_commands(builtin_set: Mapping[str, Any], language: str, titles: Mapp
 
 
 class CommandsFile:
-    """``commands.yaml`` with last-valid semantics (CMD-2)."""
+    """``commands.yaml`` with last-valid semantics (CMD-2).
+
+    Every valid version applied is also kept in ``commands.last-valid.yaml``. An invalid file is reported
+    (logged with its line) and left as the user wrote it; the version in use stays. At start that is the
+    kept copy, or the built-ins when there is none, so a broken file never leaves the app without commands.
+    """
 
     def __init__(self, path: Path) -> None:
         self.path = path
+        self.backup_path = path.with_name(path.stem + ".last-valid.yaml")
         self.current: CommandSet = CommandSet(FORMAT_VERSION, ())
         self.errors: list[FileError] = []
         self.version = 0
@@ -305,18 +314,24 @@ class CommandsFile:
             parsed, errors = parse_commands(load_yaml(text), self.path)
             if parsed is not None:
                 atomic_write_text(self.path, text)
-                self._apply(parsed)
+                self._apply(parsed, text)
             self.errors = errors
             return errors
         try:
             doc = load_yaml_file(self.path)
         except FileError as exc:
-            self.errors = [exc]
-            return self.errors
-        parsed, errors = parse_commands(doc, self.path)
+            errors = [exc]
+        else:
+            parsed, errors = parse_commands(doc, self.path)
+            if parsed is not None:
+                self.errors = []
+                self._apply(parsed, self.path.read_text(encoding="utf-8"))
+                return []
         self.errors = errors
-        if parsed is not None:
-            self._apply(parsed)
+        for error in errors:
+            log.warning("commands file invalid: %s", error)
+        if self.version == 0:
+            self._apply_fallback(default)
         return errors
 
     def save(self, records: Sequence[Mapping[str, Any]]) -> list[FileError]:
@@ -326,10 +341,30 @@ class CommandsFile:
         if parsed is None:
             return errors
         atomic_write_text(self.path, text)
-        self._apply(parsed)
+        self._apply(parsed, text)
         self.errors = []
         return []
 
-    def _apply(self, parsed: CommandSet) -> None:
+    def _apply(self, parsed: CommandSet, text: str | None = None) -> None:
         self.current = parsed
         self.version += 1
+        if text is not None:
+            try:
+                atomic_write_text(self.backup_path, text)
+            except OSError as exc:
+                log.warning("commands: cannot keep the last valid copy (%s)", exc.strerror)
+
+    def _apply_fallback(self, default: Sequence[Mapping[str, Any]] | None) -> None:
+        if self.backup_path.is_file():
+            try:
+                parsed, _ = parse_commands(load_yaml_file(self.backup_path), self.backup_path)
+            except FileError:
+                parsed = None
+            if parsed is not None:
+                log.warning("commands: using the last valid copy until the file is fixed")
+                self._apply(parsed)
+                return
+        parsed, _ = parse_commands(load_yaml(dump_yaml({"version": FORMAT_VERSION, "commands": list(default or [])})))
+        if parsed is not None:
+            log.warning("commands: using the built-in commands until the file is fixed")
+            self._apply(parsed)

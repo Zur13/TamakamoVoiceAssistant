@@ -114,3 +114,12 @@ class HistoryAdmin(Protocol):
     def export(self, entry_ids: list[str]) -> str:
         """Plain text (HIS-8)."""
         ...
+
+    def entry(self, entry_id: str) -> HistoryEntry | None:
+        """One stored exchange: the page refreshes a changed message and names what a delete removes."""
+        ...
+
+    def boundaries(self) -> list[tuple[str, str | None]]:
+        """"New dialogue" boundaries, oldest first: ``(t, id of the first exchange after it)``, None
+        if none follows yet; ``page`` returns exchanges only."""
+        ...

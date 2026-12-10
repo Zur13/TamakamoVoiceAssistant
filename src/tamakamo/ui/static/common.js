@@ -1,0 +1,182 @@
+// SPDX-FileCopyrightText: 2026 Tamakamo Voice Assistant contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Shared by the pages: session token, API calls with two-step confirmation (SEC-4), interface strings
+// (LNG-10) and the live connection. Every text from the app is inserted as text, never as HTML.
+"use strict";
+
+const Tk = (() => {
+  const TOKEN_KEY = "tamakamo.token";
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  let token = fragment.get("token");
+  if (token) {
+    sessionStorage.setItem(TOKEN_KEY, token);
+    history.replaceState(null, "", location.pathname + location.search); // the token leaves the address bar
+  } else {
+    token = sessionStorage.getItem(TOKEN_KEY);
+  }
+
+  let strings = {};
+  let language = "en";
+
+  class ApiError extends Error {
+    constructor(status, code) {
+      super(String(code));
+      this.status = status;
+      this.code = code;
+    }
+  }
+
+  function t(key, values) {
+    let text = Object.prototype.hasOwnProperty.call(strings, key) ? strings[key] : key;
+    if (values) {
+      for (const [name, value] of Object.entries(values)) text = text.split("{" + name + "}").join(String(value));
+    }
+    return text;
+  }
+
+  async function api(method, path, body, confirmId) {
+    const headers = { "X-Tamakamo-Token": token || "" };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (confirmId) headers["X-Tamakamo-Confirm"] = confirmId;
+    const response = await fetch(path, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      cache: "no-store",
+      credentials: "omit",
+    });
+    const type = response.headers.get("Content-Type") || "";
+    const json = type.startsWith("application/json") ? await response.json() : null;
+    if (response.status === 409 && json && json.confirm) {
+      const ok = await confirmDialog(json.effect);
+      return ok ? api(method, path, body, json.confirm) : null;
+    }
+    if (!response.ok) throw new ApiError(response.status, (json && json.error) || response.status);
+    if (json !== null) return json;
+    const disposition = response.headers.get("Content-Disposition") || "";
+    const match = /filename="([^"]+)"/.exec(disposition);
+    return { text: await response.text(), filename: match ? match[1] : null };
+  }
+
+  function confirmDialog(effect) {
+    const dialog = document.getElementById("confirm-dialog");
+    dialog.querySelector(".effect").textContent = effect;
+    return new Promise((resolve) => {
+      const done = (value) => {
+        dialog.removeEventListener("close", onClose);
+        resolve(value);
+      };
+      const onClose = () => done(dialog.returnValue === "ok");
+      dialog.addEventListener("close", onClose);
+      dialog.returnValue = "";
+      dialog.showModal();
+    });
+  }
+
+  async function loadStrings(requested) {
+    const query = requested ? "?language=" + encodeURIComponent(requested) : "";
+    const result = await api("GET", "/api/locales" + query);
+    strings = result.strings;
+    language = result.language;
+    document.documentElement.lang = language;
+    applyStrings(document);
+  }
+
+  function applyStrings(root) {
+    root.querySelectorAll("[data-i18n]").forEach((node) => (node.textContent = t(node.dataset.i18n)));
+    root.querySelectorAll("[data-i18n-placeholder]").forEach((node) => (node.placeholder = t(node.dataset.i18nPlaceholder)));
+    root.querySelectorAll("[data-i18n-title]").forEach((node) => (node.title = t(node.dataset.i18nTitle)));
+    root.querySelectorAll("[data-i18n-label]").forEach((node) => node.setAttribute("aria-label", t(node.dataset.i18nLabel)));
+    if (document.body.dataset.titleKey) document.title = t(document.body.dataset.titleKey) + " — Tamakamo";
+  }
+
+  // Live connection with automatic reconnection; the page rereads its state after every reconnect.
+  function connect(handlers) {
+    let socket = null;
+    let delay = 500;
+    let wanted = {};
+    const banner = document.getElementById("connection");
+    const open = () => {
+      socket = new WebSocket("ws://" + location.host + "/ws", ["tamakamo", "token." + token]);
+      socket.onopen = () => {
+        delay = 500;
+        banner.hidden = true;
+        for (const message of Object.values(wanted)) socket.send(JSON.stringify(message));
+        if (handlers.open) handlers.open();
+      };
+      socket.onmessage = (event) => {
+        const message = JSON.parse(event.data);
+        const handler = handlers[message.type];
+        if (handler) handler(message);
+      };
+      socket.onclose = () => {
+        banner.hidden = false;
+        setTimeout(open, delay);
+        delay = Math.min(delay * 2, 5000);
+      };
+    };
+    open();
+    return {
+      // A standing request, sent again after each reconnect (for example the level subscription).
+      want(key, message) {
+        wanted[key] = message;
+        if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+      },
+    };
+  }
+
+  function el(tag, attrs, ...children) {
+    const node = document.createElement(tag);
+    for (const [name, value] of Object.entries(attrs || {})) {
+      if (value === undefined || value === null || value === false) continue;
+      if (name === "class") node.className = value;
+      else if (name === "text") node.textContent = value;
+      else if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
+      else node.setAttribute(name, value === true ? "" : value);
+    }
+    for (const child of children) if (child !== null && child !== undefined) node.append(child);
+    return node;
+  }
+
+  function time(iso, withDate) {
+    if (!iso) return "";
+    const date = new Date(iso);
+    const options = withDate
+      ? { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }
+      : { hour: "2-digit", minute: "2-digit" };
+    return date.toLocaleString(language, options);
+  }
+
+  function link(path) {
+    return path + "#token=" + encodeURIComponent(token || "");
+  }
+
+  function showError(error) {
+    const box = document.getElementById("error");
+    if (!box) return;
+    box.textContent = t("ui.error", { code: error && error.code !== undefined ? error.code : "?" });
+    box.hidden = false;
+    setTimeout(() => (box.hidden = true), 6000);
+  }
+
+  // Wiring shared by the pages: strings, the missing-token notice, the confirmation dialog buttons.
+  async function start(page) {
+    await loadStrings();
+    document.querySelectorAll("a[data-page]").forEach((a) => (a.href = link(a.dataset.page)));
+    const dialog = document.getElementById("confirm-dialog");
+    dialog.querySelector(".ok").addEventListener("click", () => dialog.close("ok"));
+    dialog.querySelector(".cancel").addEventListener("click", () => dialog.close("cancel"));
+    if (!token) {
+      document.getElementById("no-token").hidden = false;
+      document.querySelector("main").hidden = true;
+      return;
+    }
+    try {
+      await page();
+    } catch (error) {
+      showError(error);
+    }
+  }
+
+  return { t, api, loadStrings, applyStrings, connect, el, time, link, showError, start, language: () => language };
+})();

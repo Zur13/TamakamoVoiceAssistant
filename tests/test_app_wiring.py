@@ -64,3 +64,68 @@ def test_without_the_minimum_the_app_is_not_configured_and_text_still_works(tmp_
         app.bus.flush()
     finally:
         app.stop()
+
+
+def test_a_broken_commands_file_is_reported_and_the_builtins_answer(tmp_path: Path) -> None:
+    """CMD-2: a file that is not a command file (here a pasted shell line) never leaves the app without
+    commands; the error, with its line, is in the log and in ``file_errors`` (the console prints it)."""
+    paths = AppPaths(ROOT, tmp_path / "settings", tmp_path / "local")
+    paths.settings_dir.mkdir(parents=True)
+    paths.commands_file.write_text("New-Item -Force x | Out-Null; Set-Content y @'\nversion: 1\n'@\n", encoding="utf-8")
+    app = App(AppOptions(paths, catalog_file=tmp_path / "none.json", models_dir=tmp_path / "models",
+                         player=FakePlayer(FakeSynth()), other_audio=NoOtherAudio(), hotkeys=False, watch_devices=False))  # fmt: skip
+    app.start()
+    try:
+        errors = [str(e) for e in app.file_errors()]
+        assert errors and errors[0].startswith("commands.yaml, line ")
+        assert [c.id for c in app.commands_file.current.commands] == ["echo", "question", "repeat", "explain", "stop"]
+        assert paths.commands_file.read_text(encoding="utf-8").startswith("New-Item")  # left for the user
+        app.bus.flush()
+        rows = [json.loads(line) for line in (paths.logs_dir / "tamakamo.jsonl").read_text(encoding="utf-8").splitlines()]
+        assert any("commands file invalid" in r.get("message", "") for r in rows)
+    finally:
+        app.stop()
+
+
+def test_the_pages_show_the_app_and_the_tray_opens_them(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """D5, RUN-12, FRS-12: the main screen's API over the real modules; "open_main" opens the address
+    with the session token in the fragment (the browser is not started in the test)."""
+    import http.client
+
+    from tamakamo.app import wiring
+
+    opened: list[str] = []
+    monkeypatch.setattr(wiring, "open_uri", lambda uri: opened.append(uri) or True)
+    paths = AppPaths(ROOT, tmp_path / "settings", tmp_path / "local")
+    app = App(AppOptions(paths, catalog_file=tmp_path / "none.json", models_dir=tmp_path / "models", ui=True, ui_port=0,
+                         player=FakePlayer(FakeSynth()), other_audio=NoOtherAudio(), hotkeys=False, watch_devices=False))  # fmt: skip
+    app.start()
+    try:
+        assert app.ui is not None
+
+        def call(method: str, path: str, body: dict | None = None) -> dict:
+            conn = http.client.HTTPConnection("127.0.0.1", app.ui.port, timeout=10)  # type: ignore[union-attr]
+            headers = {"X-Tamakamo-Token": app.ui.token, "Content-Type": "application/json"}  # type: ignore[union-attr]
+            conn.request(method, path, body=json.dumps(body) if body is not None else None, headers=headers)
+            response = conn.getresponse()
+            data = json.loads(response.read())
+            conn.close()
+            return data
+
+        state = call("GET", "/api/state")
+        assert state["state"] == "not_configured" and state["configured"] is False
+        assert state["missing"] == ["vad", "command_recognizer", "wake_kws"]
+        assert {"id": "echo", "title": "Echo"} in call("GET", "/api/commands/list")["commands"]
+        assert call("GET", "/api/locales?language=ru")["strings"]["ui.nav.settings"] == "Настройки"
+        call("POST", "/api/text", {"command_id": "echo", "text": "hello"})
+        wait_for(lambda: bool(call("GET", "/api/history")["entries"]))
+        entry = call("GET", "/api/history")["entries"][0]
+        assert entry["title"] == "Echo" and entry["data"] == "hello" and entry["source"] == "text"
+        app.bus.publish(PlatformCommand("open_main", "tray"))
+        app.bus.publish(PlatformCommand("open_settings", "tray"))
+        wait_for(lambda: len(opened) == 2)
+        assert opened == [app.ui.url("/"), app.ui.url("/settings")]
+        assert opened[0].endswith("/#token=" + app.ui.token)
+    finally:
+        app.stop()
+    assert app.exited.is_set()

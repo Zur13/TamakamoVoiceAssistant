@@ -36,7 +36,7 @@ from tamakamo.contracts.events import (
 from tamakamo.core.bus import EventBus
 from tamakamo.core.clock import SessionClock
 from tamakamo.core.consents import FileConsentStore
-from tamakamo.core.files import load_yaml_file
+from tamakamo.core.files import FileError, load_yaml_file
 from tamakamo.core.languages import english_name
 from tamakamo.core.locale import Locales
 from tamakamo.core.log import AppLog, LogHandler
@@ -58,10 +58,16 @@ from tamakamo.output.player import Player
 from tamakamo.output.providers.piper import PiperSynthesizer, voice_from_setting
 from tamakamo.output.speech import SpeechSink
 from tamakamo.platform.audiohost import DeviceWatcher, PortAudioHost
+from tamakamo.platform.autostart import WindowsAutostart
 from tamakamo.platform.hotkeys import WindowsHotkeys
+from tamakamo.platform.instance import open_uri
 from tamakamo.platform.otheraudio import SystemOtherAudio
 from tamakamo.platform.process import JobProcessRunner
 from tamakamo.platform.system import WindowsSystemProbe
+from tamakamo.platform.tray import WindowsTray
+from tamakamo.ui.api import UI_LANGUAGES, UiApi, UiBackends
+from tamakamo.ui.hub import PageHub
+from tamakamo.ui.server import DEFAULT_PORT, UiServer
 
 log = logging.getLogger(__name__)
 
@@ -80,6 +86,12 @@ class AppOptions:
     other_audio: Any = None
     hotkeys: bool = True
     watch_devices: bool = True
+    ui: bool = False
+    """The local pages (D5); the entry point turns them on."""
+    ui_port: int = DEFAULT_PORT
+    tray: bool = False
+    autostart_command: str | None = None
+    """Command line for the ``Run`` value (INS-9); None: autostart is not offered."""
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -169,6 +181,9 @@ class App:
         self.paths = options.paths
         self.voice: VoiceInput | None = None
         self.text: TextInput | None = None
+        self.ui: UiServer | None = None
+        self.tray: WindowsTray | None = None
+        self.exited = threading.Event()
         self._closers: list[Callable[[], None]] = []
 
     # --- start-up -----------------------------------------------------------------------------------
@@ -236,7 +251,18 @@ class App:
         self.ducking = DuckingDriver(self.bus, self.other_audio, get, self._app_output_device)
         self.ducking.start()
         self._closers.append(self.ducking.close)
-        self.bus.subscribe("app", {"platform.command": self._on_platform_command})
+        self.bus.subscribe("app", {
+            "platform.command": self._on_platform_command,
+            "app.state": lambda e: self.tray.show_state(e.state) if self.tray else None,
+            "settings.changed": lambda e: self.tray.refresh() if self.tray and "ui.language" in e.keys else None,
+        })  # fmt: skip
+        if opts.ui:
+            self._start_ui()
+        if opts.tray:
+            self.tray = WindowsTray(self.bus, label=lambda key: self.locales.text(key, self.ui_language()),
+                                    paused=lambda: bool(self.voice is not None and self.voice.paused))  # fmt: skip
+            self.tray.show_state(self.app_state.current())  # type: ignore[arg-type]
+            self._closers.append(self.tray.close)
         if opts.hotkeys:
             self.hotkeys = WindowsHotkeys(self.bus)
             for action in ("stop", "pause_listening"):
@@ -262,6 +288,58 @@ class App:
         self._closers.append(self.llm.close)
         if get("llm.model"):
             threading.Thread(target=self.llm.ensure_ready, name="llm-ready", daemon=True).start()
+
+    def ui_language(self) -> str:
+        language = str(self.settings.get("ui.language", "en"))
+        return language if language in UI_LANGUAGES else "en"
+
+    def missing_minimum(self) -> list[str]:
+        """FRS-12: component kinds listening still needs (the microphone is a state, not a component)."""
+        language = str(self.settings.get("languages.command", "en"))
+        missing = [kind for kind, lang in (("vad", None), ("command_recognizer", language)) if not self.models(kind, lang)]
+        if not self.models("wake_embedding", None) and not self.models("wake_kws", None):
+            missing.append("wake_kws")
+        return missing
+
+    def _start_ui(self) -> None:
+        """The local pages: server, live updates and the page API over the admin ports (D5)."""
+        autostart = None
+        if self.options.autostart_command is not None:
+            command = self.options.autostart_command
+            autostart = WindowsAutostart(lambda: command)
+        commands = lambda: [(c.id, c.title) for c in self.commands_file.current.commands if c.enabled]  # noqa: E731
+        backends = UiBackends(
+            bus=self.bus, settings=self.settings, update_settings=self.settings.update,
+            strings=self.locales.table, text=lambda key, language: self.locales.text(key, language),
+            app_state=self.app_state.current, missing=self.missing_minimum,
+            input=self.voice, output=self.speech, commands=self.dispatcher, command_list=commands,
+            submit_text=self.text.submit if self.text is not None else None,
+            history=self.history, autostart=autostart, open_uri=open_uri,
+        )  # fmt: skip
+        api = UiApi(backends)
+        hub = PageHub(self.bus, api, level=self.voice.level if self.voice is not None else None)
+        hub.start()
+        self._closers.append(hub.close)
+        self.ui = UiServer(api.routes(), hub.serve, port=self.options.ui_port)
+        try:
+            self.ui.start()
+        except OSError as exc:
+            log.warning("pages not served (%s)", type(exc).__name__)
+            self.ui = None
+            return
+        self._closers.append(self.ui.stop)
+
+    def open_page(self, path: str) -> bool:
+        """Open the main screen (``/``) or the settings (``/settings``) in the default browser."""
+        if self.ui is None:
+            log.info("pages are not served; nothing to open")
+            return False
+        return open_uri(self.ui.url(path))
+
+    def file_errors(self) -> list[FileError]:
+        """Errors of the hand-editable files at the last load (CMD-2, D6): each with file and line."""
+        files = [getattr(self, name, None) for name in ("settings", "commands_file", "scripts", "responses")]
+        return [error for f in files if f is not None for error in f.errors]
 
     def _builtin_set(self, language: str) -> dict[str, Any]:
         path = self.paths.builtin_dir / f"{language}.yaml"
@@ -416,8 +494,21 @@ class App:
             self.bus.publish(RequestCancel("key"))
         elif event.action == "pause_listening" and self.voice is not None:
             self.voice.set_paused(not self.voice.paused)
+        elif event.action == "open_main":
+            self.open_page("/")
+        elif event.action == "open_settings":
+            self.open_page("/settings")
         elif event.action == "exit":
-            threading.Thread(target=self.stop, name="exit", daemon=True).start()
+            threading.Thread(target=self._exit, name="exit", daemon=True).start()
+
+    def _exit(self) -> None:
+        """Tray "Exit": confirmed natively while background tasks run (CMD-26), then everything stops."""
+        tasks = self.dispatcher.tasks() if getattr(self, "dispatcher", None) is not None else []
+        if tasks and self.tray is not None:
+            names = ", ".join(t.title for t in tasks)
+            if not self.tray.confirm(self.locales.text("tray.exit_confirm", self.ui_language(), tasks=names)):
+                return
+        self.stop()
 
     # --- shutdown -----------------------------------------------------------------------------------
 
@@ -432,6 +523,7 @@ class App:
             except Exception:  # noqa: BLE001 - every closer runs
                 log.exception("shutdown step failed")
         self._closers.clear()
+        self.exited.set()
 
 
 def _version(package: str) -> str | None:

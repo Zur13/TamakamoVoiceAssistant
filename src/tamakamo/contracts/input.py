@@ -287,6 +287,11 @@ class InputAdmin(Protocol):
         """Listening pause (RUN-2)."""
         ...
 
+    @property
+    def paused(self) -> bool:
+        """The listening pause is on (the main screen's pause and resume control)."""
+        ...
+
     def device(self) -> DeviceStatus:
         """The microphone in use (section 6.12)."""
         ...

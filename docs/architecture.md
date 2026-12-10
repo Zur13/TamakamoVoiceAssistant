@@ -942,6 +942,8 @@ HTTP resources (indicative). A click on the tray icon and the tray menu open the
 | System check | `/api/system`, `/api/diagnostics/export` | System check; diagnostic package without audio, request text or history (NFR-6) |
 | About | `/api/about` | Licences, speexdsp text, voice `MODEL_CARD` files |
 
+Server details: `127.0.0.1` only, port 47391 or the next free one of the following 20, bound exclusively so no other program can take the same port; the standard library's HTTP server with a minimal WebSocket (text messages, ping, close; masked client frames only). The session token is created at each start: the pages read it from the URL fragment, send it in the `X-Tamakamo-Token` header and, for `/ws`, as the subprotocol `token.<token>` next to `tamakamo`, because a browser cannot set WebSocket headers. Only the interface strings (`GET /api/locales`) answer without it, so a page opened without the token can still say where to open it from. A second start never reads the token: it asks the running instance's tray window to open the main screen (RUN-5). Two-step operations answer 409 with the effect and a confirmation id bound to that operation, valid once for two minutes; the page repeats the call with the id in `X-Tamakamo-Confirm`.
+
 The main screen is optional: closing it changes nothing, and when opened again it rereads `GET /api/state` and reconnects the WebSocket. The pages never play sound: previews are played by the app's player on the output device, so the echo canceller can subtract them. The pages get the input level only as a number, never audio. Dangerous operations (script registration, provider address change, online consent, text or audio in the log, deleting a history message, clearing history, lowering the history limit below the stored number) take two steps: the server describes the effect and acts only on a repeated, confirmed call (SEC-4).
 
 ## 6. Key flows
@@ -1285,7 +1287,7 @@ A failure of one component does not stop the app (NFR-5). An exception never cro
 | History file unreadable or unwritable | Answers unaffected; history stays in memory; warning in the history chat and in the History settings section |
 | Download problems | Resume; mismatching files deleted; next source; distinct messages for no network, host unreachable, check failed; manual installation |
 | No disk space | Message before the download; another folder offered |
-| Invalid settings, commands or responses file | Last valid version applies; the error is shown with its line |
+| Invalid settings, commands or responses file | Last valid version applies; the error is shown with its line. Settings and commands keep it as `settings.last-valid.yaml` and `commands.last-valid.yaml`, so it also applies after a restart; without such a copy the defaults (for commands the built-ins) apply. The broken file is left as the user wrote it |
 | Port in use; second start | Next free port; a second start opens the main screen of the running instance (RUN-5) |
 | Incompatible contract version, or a pipeline that cannot be created | Not created; cause shown; without a pipeline the app is `not_configured` and the settings work |
 

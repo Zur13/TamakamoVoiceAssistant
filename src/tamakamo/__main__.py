@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Tamakamo Voice Assistant contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""``python -m tamakamo``: the console runner (stage 2; the tray and the main screen come at stage 3)."""
+"""``python -m tamakamo``: the app with its tray icon and pages (see ``tamakamo.app.console``)."""
 
 import sys
 

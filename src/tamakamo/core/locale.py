@@ -86,6 +86,13 @@ class Locales:
             return key
         return template.render(values, keep_missing=True)
 
+    def table(self, language: str) -> dict[str, str]:
+        """Every interface string for the pages: ``language`` over English, as template text (the page
+        fills ``{name}`` placeholders itself)."""
+        with self._lock:
+            merged = {**self._strings.get(FALLBACK, {}), **self._strings.get(language, {})}
+        return {key: template.text for key, template in merged.items()}
+
     def missing(self, language: str) -> list[str]:
         """Keys of the English file that ``language`` lacks (shown on the Languages page)."""
         with self._lock:

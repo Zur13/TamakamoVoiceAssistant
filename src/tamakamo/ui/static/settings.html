@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<!-- SPDX-FileCopyrightText: 2026 Tamakamo Voice Assistant contributors -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tamakamo</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/common.js" defer></script>
+  <script src="/static/settings.js" defer></script>
+</head>
+<body data-title-key="ui.settings.title">
+  <header class="topbar">
+    <div class="brand"><img src="/static/icon.svg" alt="" width="22" height="22"><span data-i18n="ui.settings.title">Settings</span></div>
+    <nav><a data-page="/" data-i18n="ui.nav.main">Main screen</a></nav>
+  </header>
+  <div id="connection" class="banner warn" hidden data-i18n="ui.connection_lost"></div>
+  <div id="error" class="banner error" hidden></div>
+  <p id="no-token" class="notice" hidden data-i18n="ui.no_token"></p>
+
+  <main class="settings">
+    <nav class="side-nav" aria-label="Settings pages">
+      <a href="#general" class="active" data-i18n="ui.page.general"></a>
+    </nav>
+
+    <section id="general" class="panel settings-page">
+      <h2 data-i18n="ui.page.general"></h2>
+
+      <div class="field">
+        <label for="ui-language" data-i18n="ui.general.language"></label>
+        <select id="ui-language"></select>
+        <span id="language-saved" class="saved" hidden data-i18n="ui.saved"></span>
+      </div>
+
+      <div class="field">
+        <div class="label" data-i18n="ui.general.autostart"></div>
+        <p id="autostart-state" class="state-text"></p>
+        <div class="controls">
+          <button type="button" id="autostart-toggle" hidden></button>
+          <button type="button" id="autostart-windows" hidden data-i18n="ui.autostart.open_windows"></button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="confirm-dialog">
+    <h3 data-i18n="ui.confirm.title"></h3>
+    <p class="effect"></p>
+    <div class="dialog-buttons">
+      <button type="button" class="cancel" data-i18n="ui.confirm.cancel"></button>
+      <button type="button" class="ok danger" data-i18n="ui.confirm.ok"></button>
+    </div>
+  </dialog>
+</body>
+</html>

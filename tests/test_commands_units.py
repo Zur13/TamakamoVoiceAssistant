@@ -120,6 +120,29 @@ def test_invalid_commands_file_keeps_the_last_valid_version(tmp_path: Path) -> N
     assert len(file.current.commands) == 5
 
 
+def test_a_broken_file_at_start_uses_the_kept_copy(tmp_path: Path) -> None:
+    path = tmp_path / "commands.yaml"
+    CommandsFile(path).load(builtin_records())
+    kept = load_yaml_file(tmp_path / "commands.last-valid.yaml").data
+    kept["commands"] = kept["commands"][:2]
+    CommandsFile(path).save(kept["commands"])  # a valid edit: two commands, kept again
+    path.write_text("version: 1\ncommands: [oops\n", encoding="utf-8")
+    file = CommandsFile(path)  # the next start
+    assert file.load(builtin_records())
+    assert [c.id for c in file.current.commands] == ["echo", "question"]
+    assert path.read_text(encoding="utf-8") == "version: 1\ncommands: [oops\n"  # left for the user to fix
+
+
+def test_a_broken_file_without_a_kept_copy_uses_the_builtins(tmp_path: Path) -> None:
+    path = tmp_path / "commands.yaml"
+    path.write_text("Set-Content settings.yaml\n", encoding="utf-8")  # a scalar, not commands
+    file = CommandsFile(path)
+    errors = file.load(builtin_records())
+    assert errors and "mapping" in str(errors[0])
+    assert len(file.current.commands) == 5 and file.current.get("echo").phrases
+    assert not (tmp_path / "commands.last-valid.yaml").exists()  # only a valid file is kept
+
+
 # --- scripts --------------------------------------------------------------------------------------
 
 

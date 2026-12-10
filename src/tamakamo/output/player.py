@@ -209,10 +209,15 @@ def open_wasapi_stream(index: int, callback: StreamCallback, finished: Callable[
 
 
 def _error_code(exc: BaseException) -> str:
-    """Exception class and PortAudio error number; never the message (it may name devices)."""
+    """Exception class, PortAudio error number and, for a host error (-9999), the host API's own code
+    (a WASAPI HRESULT, which names the cause); never a message (it may name devices)."""
     args = getattr(exc, "args", ())
     if len(args) >= 2 and isinstance(args[1], int):
-        return f"{type(exc).__name__}:{args[1]}"
+        code = f"{type(exc).__name__}:{args[1]}"
+        host = args[2] if len(args) >= 3 else None
+        if isinstance(host, tuple) and len(host) >= 2 and isinstance(host[1], int) and host[1]:
+            code += f" host 0x{host[1] & 0xFFFFFFFF:08X}"
+        return code
     return type(exc).__name__
 
 

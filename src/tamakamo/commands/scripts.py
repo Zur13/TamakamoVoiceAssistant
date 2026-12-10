@@ -126,6 +126,8 @@ class ScriptsFile:
                     err(f"{where}.id", "duplicate id")
                 scripts[record.id] = record
         self.errors = errors
+        for error in errors:
+            log.warning("scripts file invalid: %s", error)
         if not errors:
             self._scripts = scripts
         return errors

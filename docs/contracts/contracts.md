@@ -113,3 +113,5 @@ Admin services (`InputAdmin`, `CommandsAdmin`, `OutputAdmin`, `HistoryAdmin` and
 | `AudioHost` without device lookup | Adds `device_index(kind, name)` | The microphone source and the player open streams by PortAudio index; only the host reads PortAudio's device list |
 | `HistoryStore.last_answer()` | Adds `exclude`, the request id it would replace | Section 6.9: "repeat" selects the last answer excluding the request it replaces, like `explain_source` |
 | `SystemProbe` named only | `check()` gives items with a locale key `advice` and measured `values`; `gpu()` gives `GpuInfo` | No interface text in code (NFR-8); the GPU probe needs the driver version (DL-8) |
+| `HistoryAdmin` page, delete, clear, new dialogue, search, export | Adds `entry(id)` and `boundaries()` | The main screen refreshes a changed message without reloading a page, and draws the "New dialogue" boundaries, which `page` (exchanges only) cannot carry |
+| `InputAdmin.set_paused` | Adds the `paused` property | The main screen's pause and resume control shows the current pause |
