@@ -27,8 +27,9 @@ WHISPER_REPO, WHISPER_REV = "Systran/faster-whisper-small", "536b0662742c02347bc
 PIPER_REPO, PIPER_REV = "rhasspy/piper-voices", "b9110752e0ab85cfcf6fc4606b9a08df4c5c1c25"
 VOSK = "https://alphacephei.com/vosk/models/"
 VOSK_EN = VOSK + "vosk-model-small-en-us-0.15.zip"
-VOSK_SMALL = [("de", "de-DE", "vosk-model-small-de-0.15"), ("it", "it-IT", "vosk-model-small-it-0.22"),
-              ("es", "es-ES", "vosk-model-small-es-0.42"), ("fr", "fr-FR", "vosk-model-small-fr-0.22")]
+VOSK_SMALL = [("ru", "ru-RU", "vosk-model-small-ru-0.22"), ("de", "de-DE", "vosk-model-small-de-0.15"),
+              ("it", "it-IT", "vosk-model-small-it-0.22"), ("es", "es-ES", "vosk-model-small-es-0.42"),
+              ("fr", "fr-FR", "vosk-model-small-fr-0.22")]
 """The other v1 command languages (D7): their vocabularies are what V7 checks the shipped phrases against."""
 
 COMPONENTS = [
