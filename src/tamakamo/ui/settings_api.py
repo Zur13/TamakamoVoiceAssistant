@@ -286,7 +286,8 @@ def all_routes(api: UiApi) -> list[Route]:
     from tamakamo.ui.catalog_api import CatalogApi
     from tamakamo.ui.commands_api import CommandsApi
     from tamakamo.ui.content_api import ContentApi
+    from tamakamo.ui.scripts_api import ScriptsApi
     from tamakamo.ui.wizard_api import WizardApi
 
     return (api.routes() + SettingsApi(api).routes() + ContentApi(api).routes() + CatalogApi(api).routes()
-            + CommandsApi(api).routes() + WizardApi(api).routes())  # fmt: skip
+            + CommandsApi(api).routes() + ScriptsApi(api).routes() + WizardApi(api).routes())  # fmt: skip

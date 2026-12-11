@@ -21,7 +21,7 @@ from tamakamo.app.ducking import DuckingDriver
 from tamakamo.commands.actions import ActionRegistry, BuiltinActions, LlmEnvironment
 from tamakamo.commands.dispatcher import Dispatcher
 from tamakamo.commands.records import CommandRecord, CommandsFile, builtin_commands
-from tamakamo.commands.scripts import ScriptRunner, ScriptsFile
+from tamakamo.commands.scripts import ScriptRegistry, ScriptRunner, ScriptsFile, checksum_state
 from tamakamo.components.catalog import Catalog, CatalogError, load_catalog
 from tamakamo.components.manager import ComponentManager
 from tamakamo.contracts.events import (
@@ -364,6 +364,7 @@ class App:
             save_user_sound=lambda name, data: pages.save_user_sound(self, name, data),
             components=ComponentsAdminService(self.components), commands_using=self.commands_file.using_language,
             disable_commands=self._disable_commands, commands_editor=self._commands_editor(),
+            scripts_admin=self._scripts_admin(),
             wizard=self.wizard, shipped_sets=self._shipped_sets, local_languages=self._local_languages,
         )  # fmt: skip
         api = UiApi(backends)
@@ -434,12 +435,21 @@ class App:
         self.text = TextInput(self.bus)
 
     def _readiness(self, command: CommandRecord) -> str | None:
-        """CMD-7: what a command lacks: ``no_provider`` (LLM), ``no_component`` (voice, recogniser)."""
+        """CMD-7: what a command lacks: ``no_provider`` (LLM), ``no_component`` (voice, recogniser),
+        ``no_script`` (not registered) or ``script_changed`` (changed or missing since confirmation, CMD-15)."""
         get = self.settings.get
         if command.action_type.startswith("llm.") and (self.llm is None or not get("llm.model")):
             return "no_provider"
+        speaks = command.speak and command.action_type != "core.stop"
+        if command.action_type == "script.run":
+            script = self.scripts.get(str(command.params.get("script", "")))
+            if script is None:
+                return "no_script"
+            if checksum_state(script) is not None:
+                return "script_changed"
+            speaks = speaks and script.output == "say" and command.params.get("run", "foreground") != "background"
         primary_out = (get("languages.output", ["en"]) or ["en"])[0]
-        if command.speak and command.action_type != "core.stop":
+        if speaks:
             answer = command.answer_language((get("languages.data", ["en"]) or ["en"])[0], primary_out)
             if self._voice_for(answer) is None:
                 return "no_component"
@@ -586,6 +596,16 @@ class App:
         from tamakamo.core.languages import known_languages
 
         return [code for code in known_languages() if self.models(kind, code)]
+
+    def _scripts_admin(self) -> ScriptRegistry:
+        """CMD-11, CMD-15: the registry on the Commands page; a change re-reads the commands' readiness."""
+
+        def users() -> list[tuple[str, str]]:
+            return [(c.id, str(c.params.get("script", ""))) for c in self.commands_file.current.commands
+                    if c.action_type == "script.run"]  # fmt: skip
+
+        return ScriptRegistry(self.scripts, self.script_runner, commands=users,
+                              changed=lambda: self.bus.publish(CommandsChanged(self.commands_file.version)))  # fmt: skip
 
     def _shipped_sets(self) -> dict[str, list[str]]:
         """FRS-4: languages with shipped built-in phrases and with shipped responses."""

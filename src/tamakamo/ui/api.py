@@ -78,6 +78,8 @@ class UiBackends:
     disable_commands: Callable[[list[str]], Any] = lambda ids: None
     commands_editor: Any = None
     """``CommandsEditor``."""
+    scripts_admin: Any = None
+    """``ScriptsAdmin``: the script registry on the Commands page (CMD-11, CMD-15)."""
     wizard: Any = None
     """``WizardProgress`` (``core.wizard``)."""
     pipeline_capabilities: tuple[str, ...] = ("wake_samples", "closed_command_list", "data_recording")

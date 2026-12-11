@@ -13,8 +13,8 @@ from tamakamo.contracts.commands import CommandSaveResult, PhraseMatch
 from tamakamo.ui.api import UiApi, _bad, _field
 from tamakamo.ui.server import ApiRequest, ApiResponse, Route
 
-NEW_TYPES = ("llm.answer", "llm.translate", "llm.explain", "core.echo")
-"""Action types a new command may take on this page; scripts come with the script registry (stage 4)."""
+NEW_TYPES = ("llm.answer", "llm.translate", "llm.explain", "core.echo", "script.run")
+"""Action types a new command may take on this page."""
 
 
 def _result(result: CommandSaveResult) -> dict[str, Any]:

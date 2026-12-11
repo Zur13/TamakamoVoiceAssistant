@@ -207,3 +207,54 @@ class CommandsEditor(Protocol):
         """CMD-6: one or two command records from the command language's templates; phrases empty when
         no template fits (manual input)."""
         ...
+
+
+@dataclass(frozen=True, slots=True)
+class ScriptInfo:
+    """A registered script on the Commands page (CMD-11, CMD-15). ``command_line`` is the full command
+    line it runs with (without the data, which never goes there, CMD-12); ``state``: None when the file
+    matches its confirmation, else ``changed`` or ``missing``; ``used_by``: ids of the commands that name it."""
+
+    id: str
+    title: str
+    path: str
+    args: tuple[str, ...]
+    cwd: str | None
+    timeout_s: float
+    data_via: str
+    output: str
+    output_language: str | None
+    command_line: tuple[str, ...]
+    sha256: str | None
+    confirmed_at: str | None
+    state: str | None
+    used_by: tuple[str, ...]
+    running: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ScriptDraft:
+    """A registration as the confirmation shows it: the record to write, the full command line and the
+    file's checksum now. ``errors`` (codes) refuse it; nothing is written by ``prepare``."""
+
+    record: Mapping[str, Any]
+    command_line: tuple[str, ...]
+    sha256: str | None
+    errors: tuple[str, ...] = ()
+
+
+class ScriptsAdmin(Protocol):
+    """commands -> ui: the script registry (CMD-11 ... CMD-15). Registering, changing and confirming a
+    changed file again take two steps on the page (SEC-4): ``prepare`` gives what to confirm, ``save``
+    writes it with the checksum that was shown."""
+
+    def listing(self) -> list[ScriptInfo]: ...
+
+    def prepare(self, draft: Mapping[str, Any], original_id: str | None) -> ScriptDraft: ...
+
+    def save(self, draft: ScriptDraft, original_id: str | None) -> tuple[str, ...]:
+        """Errors, or () when written; ``file_changed`` when the file differs from the shown checksum."""
+        ...
+
+    def delete(self, script_id: str) -> bool: ...
+

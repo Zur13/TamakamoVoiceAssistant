@@ -11,6 +11,7 @@
 - At most one process per registered script, foreground or background (D28).
 """
 
+import copy
 import hashlib
 import logging
 import re
@@ -18,18 +19,30 @@ import sys
 import threading
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from tamakamo.contracts.commands import ActionCall, ActionDone, ActionError, ActionEvent, ActionSay, ActionShow
+from tamakamo.contracts.commands import (
+    ActionCall,
+    ActionDone,
+    ActionError,
+    ActionEvent,
+    ActionSay,
+    ActionShow,
+    ScriptDraft,
+    ScriptInfo,
+)
 from tamakamo.contracts.platform import Limits, ProcessHandle, ProcessRunner
-from tamakamo.core.files import FileError, load_yaml_file
+from tamakamo.core.files import FileError, atomic_write_text, dump_yaml, load_yaml, load_yaml_file
 
 log = logging.getLogger(__name__)
 
 FORMAT_VERSION = 1
 DATA_ENV = "TAMAKAMO_DATA"
 OUTPUT_KINDS = ("say", "show", "ignore")
+SCRIPT_TYPES = (".ps1", ".cmd", ".bat", ".py", ".exe")
+MAX_TIMEOUT_S = 24 * 3600
 _ID = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")
 
 
@@ -98,6 +111,26 @@ class ScriptsFile:
     def all(self) -> list[ScriptRecord]:
         return list(self._scripts.values())
 
+    def raw_records(self) -> list[dict[str, Any]]:
+        """The scripts as written in the file, for an edit and ``save``."""
+        try:
+            data = load_yaml_file(self.path).data
+        except (FileError, OSError):
+            return []
+        if not isinstance(data, Mapping) or not isinstance(data.get("scripts"), list):
+            return []
+        return [copy.deepcopy(dict(r)) for r in data["scripts"] if isinstance(r, Mapping)]
+
+    def save(self, records: list[Mapping[str, Any]]) -> list[FileError]:
+        """Validate and write the whole registry (the Commands page); nothing is written on errors."""
+        text = dump_yaml({"version": FORMAT_VERSION, "scripts": [copy.deepcopy(dict(r)) for r in records]})
+        scripts, errors = self._parse(load_yaml(text))
+        if errors:
+            return errors
+        atomic_write_text(self.path, text)
+        self._scripts, self.errors = scripts, []
+        return []
+
     def load(self) -> list[FileError]:
         if not self.path.exists():
             self._scripts, self.errors = {}, []
@@ -107,6 +140,15 @@ class ScriptsFile:
         except FileError as exc:
             self.errors = [exc]
             return self.errors
+        scripts, errors = self._parse(doc)
+        self.errors = errors
+        for error in errors:
+            log.warning("scripts file invalid: %s", error)
+        if not errors:
+            self._scripts = scripts
+        return errors
+
+    def _parse(self, doc: Any) -> tuple[dict[str, ScriptRecord], list[FileError]]:
         errors: list[FileError] = []
         data = doc.data or {}
 
@@ -115,8 +157,7 @@ class ScriptsFile:
 
         if not isinstance(data, Mapping) or data.get("version") != FORMAT_VERSION:
             err("version", f"expected version: {FORMAT_VERSION}")
-            self.errors = errors
-            return errors
+            return {}, errors
         scripts: dict[str, ScriptRecord] = {}
         for i, raw in enumerate(data.get("scripts") or []):
             where = f"scripts[{i}]"
@@ -125,12 +166,7 @@ class ScriptsFile:
                 if record.id in scripts:
                     err(f"{where}.id", "duplicate id")
                 scripts[record.id] = record
-        self.errors = errors
-        for error in errors:
-            log.warning("scripts file invalid: %s", error)
-        if not errors:
-            self._scripts = scripts
-        return errors
+        return scripts, errors
 
 
 def _parse_script(raw: Any, where: str, err: Callable[[str, str], None]) -> ScriptRecord | None:
@@ -337,3 +373,142 @@ class ScriptRunner:
             if self._running.get(running.script.id) is running:
                 del self._running[running.script.id]
         running.done.set()
+
+
+# --- the registry on the Commands page (CMD-11, CMD-15, SEC-4) --------------------------------------
+
+
+def _script_id(title: str, taken: set[str]) -> str:
+    base = re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_")[:40] or "script"
+    if not _ID.match(base):
+        base = "script"
+    candidate, n = base, 2
+    while candidate in taken:
+        candidate, n = f"{base}_{n}", n + 1
+    return candidate
+
+
+class ScriptRegistry:
+    """Contract ``ScriptsAdmin``. Validates a registration, shows its full command line and the file's
+    checksum, and writes it to ``scripts.yaml`` with the checksum the user confirmed."""
+
+    def __init__(
+        self,
+        file: ScriptsFile,
+        runner: ScriptRunner,
+        *,
+        commands: Callable[[], list[tuple[str, str]]],
+        python: str = sys.executable,
+        now: Callable[[], datetime] = datetime.now,
+        changed: Callable[[], None] = lambda: None,
+    ) -> None:
+        """``commands``: (command id, script id) of every ``script.run`` command; ``changed`` runs after a
+        write (commands' readiness may change)."""
+        self._file = file
+        self._runner = runner
+        self._commands = commands
+        self._python = python
+        self._now = now
+        self._changed = changed
+
+    def listing(self) -> list[ScriptInfo]:
+        users: dict[str, list[str]] = {}
+        for command_id, script_id in self._commands():
+            users.setdefault(script_id, []).append(command_id)
+        out = []
+        for record in self._file.all():
+            out.append(ScriptInfo(
+                record.id, record.title, str(record.path), tuple(record.argv[1:]), record.cwd, record.timeout_s,
+                record.data_via, record.output, record.output_language, tuple(command_line(record, self._python)),
+                record.confirmed_sha256, record.confirmed_at, checksum_state(record), tuple(users.get(record.id, ())),
+                self._runner.is_running(record.id),
+            ))  # fmt: skip
+        return out
+
+    def prepare(self, draft: Mapping[str, Any], original_id: str | None) -> ScriptDraft:
+        records = self._file.raw_records()
+        if original_id is not None and not any(r.get("id") == original_id for r in records):
+            return ScriptDraft({}, (), None, ("no_script",))
+        errors: list[str] = []
+        title = str(draft.get("title") or "").strip()
+        if not title:
+            errors.append("title")
+        path_text = str(draft.get("path") or "").strip().strip('"')
+        path = Path(path_text) if path_text else None
+        if path is None or not path.is_absolute():
+            errors.append("path_absolute")
+        elif path.suffix.lower() not in SCRIPT_TYPES:
+            errors.append("path_type")
+        elif not path.is_file():
+            errors.append("path_missing")
+        args = draft.get("args") or []
+        if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
+            errors.append("args")
+            args = []
+        cwd = str(draft.get("cwd") or "").strip().strip('"') or None
+        if cwd is not None and (not Path(cwd).is_absolute() or not Path(cwd).is_dir()):
+            errors.append("cwd")
+        timeout = draft.get("timeout_s", 30)
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout <= MAX_TIMEOUT_S:
+            errors.append("timeout_s")
+            timeout = 30
+        data_via = draft.get("data_via", "stdin")
+        if data_via not in ("stdin", "env"):
+            errors.append("data_via")
+        output = draft.get("output", "say")
+        if output not in OUTPUT_KINDS:
+            errors.append("output")
+        language = draft.get("output_language") or None
+        if language is not None and (not isinstance(language, str) or not re.fullmatch(r"[a-z]{2,3}(-[A-Za-z0-9]{2,8})*", language)):
+            errors.append("output_language")
+        taken = {str(r.get("id")) for r in records if r.get("id") != original_id}
+        script_id = original_id or _script_id(title, taken)
+        record: dict[str, Any] = {
+            "id": script_id, "title": title, "argv": [str(path) if path else path_text, *args],
+            "timeout_s": timeout, "data_via": data_via, "output": output,
+        }  # fmt: skip
+        if cwd:
+            record["cwd"] = cwd
+        if language:
+            record["output_language"] = language
+        line: tuple[str, ...] = ()
+        if not errors:
+            line = tuple(command_line(ScriptRecord(script_id, title, tuple(record["argv"]), cwd, float(timeout),
+                                                   data_via, output, language, None), self._python))  # fmt: skip
+        sha = None
+        if not errors and path is not None:
+            try:
+                sha = file_sha256(path)
+            except OSError:
+                errors.append("path_missing")
+        return ScriptDraft(record, line, sha, tuple(errors))
+
+    def save(self, draft: ScriptDraft, original_id: str | None) -> tuple[str, ...]:
+        if draft.errors:
+            return draft.errors
+        path = Path(str(draft.record["argv"][0]))
+        try:
+            if file_sha256(path) != draft.sha256:
+                return ("file_changed",)
+        except OSError:
+            return ("path_missing",)
+        record = dict(draft.record)
+        record["confirmed"] = {"at": self._now().isoformat(timespec="seconds"), "sha256": draft.sha256}
+        records = [r for r in self._file.raw_records() if r.get("id") != (original_id or record["id"])]
+        if original_id is None and any(r.get("id") == record["id"] for r in records):
+            return ("duplicate_id",)
+        errors = self._file.save([*records, record])
+        if errors:
+            return tuple(str(e).split(": ", 1)[-1] for e in errors)
+        log.info("script %s registered", record["id"])
+        self._changed()
+        return ()
+
+    def delete(self, script_id: str) -> bool:
+        records = self._file.raw_records()
+        kept = [r for r in records if r.get("id") != script_id]
+        if len(kept) == len(records) or self._file.save(kept):
+            return False
+        log.info("script %s removed", script_id)
+        self._changed()
+        return True

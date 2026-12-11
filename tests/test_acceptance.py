@@ -9,6 +9,7 @@ Each test follows one scenario as far as it runs without a microphone, speakers,
 
 import http.client
 import json
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -177,3 +178,58 @@ def test_ac2_translate_wizard_adds_a_german_command(running: Running) -> None:
     assert saved["translate_de_en"]["ready"] is not None  # no LLM provider here: not ready (CMD-7)
     match = running.call("POST", "/api/commands/test/text", {"text": "translate from german"})[1]
     assert match["command_id"] == "translate_de_en" and match["exact"] is True
+
+
+# --- AC-3: a registered script gets the data literally; a hung one ends at its time limit ----------------
+
+
+def register(running: Running, title: str, path: Path, **fields: Any) -> str:
+    script = {"title": title, "path": str(path), "args": [], "timeout_s": 10, "data_via": "stdin", "output": "ignore", **fields}
+    status, first = running.call("POST", "/api/scripts/save", {"script": script})
+    assert status == 409 and str(path) in first["effect"], first  # the full command line is shown first
+    status, done = running.call("POST", "/api/scripts/save", {"script": script}, confirm=first["confirm"])
+    assert status == 200, done
+    return next(s["id"] for s in done["scripts"] if s["title"] == title)
+
+
+def script_command(running: Running, title: str, script_id: str, **params: Any) -> str:
+    record = {"title": title, "enabled": True, "phrases": {"en": [title.lower()]}, "data": {"mode": "optional", "language": "@primary"},
+              "action": {"type": "script.run", "params": {"script": script_id, **params}}, "output": {"speak": False, "show": True}}  # fmt: skip
+    status, body = running.call("POST", "/api/commands/save", {"record": record, "original_id": None})
+    assert status == 200 and body["ok"], body
+    return str(body["command_id"])
+
+
+def readiness(running: Running, command_id: str) -> str | None:
+    return next(c["ready"] for c in running.get("/api/commands")["commands"] if c["record"]["id"] == command_id)
+
+
+def test_ac3_a_registered_script_gets_the_data_literally_and_a_hung_one_is_ended(running: Running, tmp_path: Path) -> None:
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    out = tools / "received.txt"
+    writer = tools / "write note.py"
+    writer.write_text("import sys, pathlib\npathlib.Path(sys.argv[0]).with_name('received.txt').write_text(sys.stdin.read(), encoding='utf-8')\n",
+                      encoding="utf-8")  # fmt: skip
+    note = script_command(running, "Write note", register(running, "Write note", writer))
+    assert readiness(running, note) is None
+    data = 'say "hi" & echo pwned; $(rm -rf) %PATH% `id`'
+    entry = ask(running, note, data)
+    assert entry["status"] == "done" and out.read_text(encoding="utf-8") == data  # CMD-12: literally, on standard input
+
+    hung = tools / "hang.py"
+    hung.write_text("import time\ntime.sleep(60)\n", encoding="utf-8")
+    slow = script_command(running, "Hang", register(running, "Hang", hung, timeout_s=1))
+    started = time.monotonic()
+    entry = ask(running, slow, "")
+    assert entry["status"] == "error" and entry["error"] == "script_timeout" and time.monotonic() - started < 15
+
+    writer.write_text(writer.read_text(encoding="utf-8") + "# edited\n", encoding="utf-8")
+    assert readiness(running, note) == "script_changed"  # CMD-15: waits for a new confirmation
+    assert ask(running, note, "again")["error"] == "not_ready" and out.read_text(encoding="utf-8") == data
+    status, body = running.call("POST", "/api/scripts/write_note/confirm", {})
+    running.call("POST", "/api/scripts/write_note/confirm", {}, confirm=body["confirm"])
+    assert readiness(running, note) is None
+    assert ask(running, note, "again")["status"] == "done" and out.read_text(encoding="utf-8") == "again"
+    running.confirmed("DELETE", "/api/scripts/write_note")
+    assert readiness(running, note) == "no_script"

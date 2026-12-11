@@ -215,6 +215,11 @@
         <button type="button" id="test-voice" data-i18n="ui.commands.test_voice"></button>
       </div>
       <p id="test-result" class="status-line" aria-live="polite"></p>
+      <!-- Script registry (CMD-11 ... CMD-15) -->
+      <h3><span class="i i-file" aria-hidden="true"></span><span data-i18n="ui.scripts.title"></span></h3>
+      <p class="hint" data-i18n="ui.scripts.hint"></p>
+      <div class="controls"><button type="button" id="script-new" class="secondary" data-i18n="ui.scripts.register"></button></div>
+      <div id="script-rows" class="command-rows"></div>
     </section>
 
     <!-- Wizard: spoken check (FRS-9) -->
@@ -394,6 +399,41 @@
     </div>
   </main>
 
+  <dialog id="script-dialog" class="wide">
+    <h3><span class="i i-file" aria-hidden="true"></span><span id="script-dialog-title"></span></h3>
+    <div class="form-grid">
+      <label for="sc-title" data-i18n="ui.scripts.f.title"></label>
+      <input id="sc-title" type="text" maxlength="80">
+      <label for="sc-path" data-i18n="ui.scripts.f.path"></label>
+      <div><input id="sc-path" type="text" spellcheck="false" autocomplete="off"><p class="hint" data-i18n="ui.scripts.f.path_hint"></p></div>
+      <label for="sc-args" data-i18n="ui.scripts.f.args"></label>
+      <div><textarea id="sc-args" rows="2" class="response-text" spellcheck="false"></textarea><p class="hint" data-i18n="ui.scripts.f.args_hint"></p></div>
+      <label for="sc-cwd" data-i18n="ui.scripts.f.cwd"></label>
+      <input id="sc-cwd" type="text" spellcheck="false" autocomplete="off" data-i18n-placeholder="ui.scripts.f.cwd_default">
+      <label for="sc-timeout" data-i18n="ui.scripts.f.timeout"></label>
+      <input id="sc-timeout" type="number" min="1" max="86400" step="1">
+      <label for="sc-data-via" data-i18n="ui.scripts.f.data_via"></label>
+      <select id="sc-data-via">
+        <option value="stdin" data-i18n="ui.scripts.f.data_via.stdin"></option>
+        <option value="env" data-i18n="ui.scripts.f.data_via.env"></option>
+      </select>
+      <label for="sc-output" data-i18n="ui.scripts.f.output"></label>
+      <select id="sc-output">
+        <option value="say" data-i18n="ui.scripts.f.output.say"></option>
+        <option value="show" data-i18n="ui.scripts.f.output.show"></option>
+        <option value="ignore" data-i18n="ui.scripts.f.output.ignore"></option>
+      </select>
+      <label for="sc-language" data-i18n="ui.scripts.f.language"></label>
+      <select id="sc-language"></select>
+    </div>
+    <p class="hint" data-i18n="ui.scripts.f.confirm_hint"></p>
+    <ul id="sc-errors" class="findings"></ul>
+    <div class="dialog-buttons">
+      <button type="button" class="cancel" id="sc-cancel" data-i18n="ui.confirm.cancel"></button>
+      <button type="button" id="sc-save" data-i18n="ui.scripts.save"></button>
+    </div>
+  </dialog>
+
   <dialog id="command-dialog" class="wide">
     <h3><span class="i i-list" aria-hidden="true"></span><span id="command-dialog-title"></span></h3>
     <div class="form-grid">
@@ -424,6 +464,20 @@
       <select class="translate-only" id="cmd-to"></select>
       <span class="translate-only"></span>
       <label class="check translate-only"><input type="checkbox" id="cmd-explain"> <span data-i18n="ui.commands.explain"></span></label>
+      <label class="script-only" for="cmd-script" data-i18n="ui.commands.script"></label>
+      <select class="script-only" id="cmd-script"></select>
+      <label class="script-only" for="cmd-run" data-i18n="ui.commands.run"></label>
+      <select class="script-only" id="cmd-run">
+        <option value="foreground" data-i18n="ui.commands.run.foreground"></option>
+        <option value="background" data-i18n="ui.commands.run.background"></option>
+      </select>
+      <label class="script-only" for="cmd-if-running" data-i18n="ui.commands.if_running"></label>
+      <select class="script-only" id="cmd-if-running">
+        <option value="refuse" data-i18n="ui.commands.if_running.refuse"></option>
+        <option value="restart" data-i18n="ui.commands.if_running.restart"></option>
+      </select>
+      <label class="script-only background-only" for="cmd-task-timeout" data-i18n="ui.commands.task_timeout"></label>
+      <input class="script-only background-only" id="cmd-task-timeout" type="number" min="1" step="1" data-i18n-placeholder="ui.commands.no_limit">
       <label class="llm-only" for="cmd-history" data-i18n="ui.commands.history"></label>
       <select class="llm-only" id="cmd-history"><option>0</option><option>1</option><option>2</option><option>3</option></select>
       <label class="llm-only" for="cmd-prompt" data-i18n="ui.commands.prompt"></label>

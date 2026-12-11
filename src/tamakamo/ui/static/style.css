@@ -361,3 +361,8 @@ body.wizard .wizard-hide { display: none; }
 @media (max-width: 760px) {
   .settings > .side-nav, .settings > .settings-page, .settings > .wizard-bar { grid-column: 1; grid-row: auto; }
 }
+
+/* Confirmations show a command line or a list on lines of their own (script registration, SEC-4) */
+#confirm-dialog .effect { white-space: pre-line; overflow-wrap: anywhere; }
+.command-line { font-family: Consolas, "Cascadia Mono", monospace; font-size: 0.85em; overflow-wrap: anywhere; }
+

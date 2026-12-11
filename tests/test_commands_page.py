@@ -229,12 +229,14 @@ def page(editor: CommandsEditorService, recording_bus) -> Iterator[Http]:  # typ
 
 def test_commands_page_api(page: Http) -> None:
     body = page.call("GET", "/api/commands")[1]
-    assert body["enabled"] == 5 and body["types"] == ["llm.answer", "llm.translate", "llm.explain", "core.echo"]
+    assert body["enabled"] == 5 and body["types"] == ["llm.answer", "llm.translate", "llm.explain", "core.echo", "script.run"]
     check = page.call("POST", "/api/commands/check", {"record": weather(phrases={"en": ["stop now"]})})[1]
     assert check["errors"] == [] and {f["code"] for f in check["findings"]} >= {"reserved", "prefix"}
     status, body = page.call("POST", "/api/commands/save", {"record": weather(phrases={"en": ["stop now"]})})
     assert status == 422 and body["ok"] is False
-    assert page.call("POST", "/api/commands/save", {"record": weather(action={"type": "script.run", "params": {}})})[0] == 400
+    assert page.call("POST", "/api/commands/save", {"record": weather(action={"type": "core.stop", "params": {}})})[0] == 400
+    status, body = page.call("POST", "/api/commands/save", {"record": weather(action={"type": "script.run", "params": {}})})
+    assert status == 422 and any("registered script" in e for e in body["errors"])  # stage 4: scripts by registry id
     assert page.call("POST", "/api/commands/save", {"record": weather()})[1]["command_id"] == "weather"
     status, body = page.call("DELETE", "/api/commands/weather")
     assert status == 409 and body["effect"] == "Delete Weather?"

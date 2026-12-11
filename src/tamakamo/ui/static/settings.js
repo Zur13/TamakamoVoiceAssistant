@@ -507,6 +507,90 @@
     commandsData = await api("GET", "/api/commands");
     if (!languagesData) languagesData = await api("GET", "/api/languages");
     renderCommands();
+    await loadScripts();
+  }
+
+  // --- Script registry (CMD-11 ... CMD-15) -----------------------------------------------------------
+
+  let scriptsData = null;
+  let editingScript = null;
+
+  async function loadScripts() {
+    scriptsData = await api("GET", "/api/scripts");
+    $("script-rows").replaceChildren(...(scriptsData.scripts.length ? scriptsData.scripts.map(scriptRow)
+      : [el("p", { class: "hint", text: t("ui.scripts.none") })]));
+  }
+
+  function scriptRow(s) {
+    const tools = [el("button", { type: "button", class: "small", text: t("ui.commands.edit"), onclick: () => openScript(s) })];
+    if (s.state === "changed") tools.unshift(el("button", { type: "button", class: "small", text: t("ui.scripts.confirm_again"),
+      onclick: () => api("POST", "/api/scripts/" + encodeURIComponent(s.id) + "/confirm", {}).then(afterScripts).catch(scriptError) }));
+    tools.push(el("button", { type: "button", class: "small danger-outline", text: t("ui.scripts.remove"),
+      onclick: () => api("DELETE", "/api/scripts/" + encodeURIComponent(s.id)).then(afterScripts).catch(Tk.showError) }));
+    return el("div", { class: "command-row" },
+      el("div", { class: "command-head" },
+        el("strong", { text: s.title }),
+        el("span", { class: "response-code", text: s.id }),
+        s.state ? el("span", { class: "badge small-badge status-warning", text: t("ui.scripts.state." + s.state) }) : null,
+        s.running ? el("span", { class: "badge small-badge status-ok", text: t("ui.scripts.running") }) : null,
+        el("span", { class: "row-tools" }, ...tools)),
+      el("p", { class: "command-line", text: s.command_line.join(" ") }),
+      el("p", { class: "hint", text: t("ui.scripts.summary", { data_via: t("ui.scripts.f.data_via." + s.data_via),
+        output: t("ui.scripts.f.output." + s.output), seconds: s.timeout_s }) }),
+      s.state ? el("p", { class: "hint", text: t("ui.scripts.state_hint." + s.state) }) : null,
+      el("p", { class: "hint", text: s.used_by.length ? t("ui.scripts.used_by", { commands: s.used_by.join(", ") }) : t("ui.scripts.unused") }));
+  }
+
+  async function afterScripts(result) {
+    if (result === null) return;  // the confirmation was cancelled
+    await loadCommands();
+  }
+
+  function scriptError(error) {
+    if (error.status === 409 && error.body && error.body.errors) {
+      Tk.showError(new Error(error.body.errors.map((e) => t("ui.scripts.error." + e)).join("; ")));
+      return;
+    }
+    Tk.showError(error);
+  }
+
+  function openScript(s) {
+    editingScript = s ? s.id : null;
+    $("script-dialog-title").textContent = s ? s.title : t("ui.scripts.register");
+    $("sc-title").value = s ? s.title : "";
+    $("sc-path").value = s ? s.path : "";
+    $("sc-args").value = s ? s.args.join("\n") : "";
+    $("sc-cwd").value = s && s.cwd ? s.cwd : "";
+    $("sc-timeout").value = s ? s.timeout_s : 30;
+    $("sc-data-via").value = s ? s.data_via : "stdin";
+    $("sc-output").value = s ? s.output : "say";
+    const outputs = commandsData ? commandsData.output_languages : [];
+    fillSelect($("sc-language"), [["", t("ui.scripts.f.language_default")]].concat(outputs.map((c) => [c, langName(c)])),
+      s && s.output_language ? s.output_language : "");
+    $("sc-errors").replaceChildren();
+    $("script-dialog").showModal();
+  }
+
+  async function saveScript() {
+    const script = {
+      title: $("sc-title").value.trim(), path: $("sc-path").value.trim(),
+      args: $("sc-args").value.split("\n").map((a) => a.trim()).filter(Boolean),
+      cwd: $("sc-cwd").value.trim() || null, timeout_s: parseFloat($("sc-timeout").value) || 0,
+      data_via: $("sc-data-via").value, output: $("sc-output").value, output_language: $("sc-language").value || null,
+    };
+    let result;
+    try {
+      result = await api("POST", "/api/scripts/save", { script, original_id: editingScript });
+    } catch (error) {
+      if ((error.status === 422 || error.status === 409) && error.body && error.body.errors) {
+        $("sc-errors").replaceChildren(...error.body.errors.map((e) => el("li", { class: "error", text: t("ui.scripts.error." + e) })));
+        return;
+      }
+      throw error;
+    }
+    if (result === null) return;  // not confirmed: the dialog stays open
+    $("script-dialog").close();
+    await loadCommands();
   }
 
   function fillSelect(select, options, value) {
@@ -517,6 +601,9 @@
   function showFor(type) {
     document.querySelectorAll("#command-dialog .translate-only").forEach((n) => (n.hidden = type !== "llm.translate"));
     document.querySelectorAll("#command-dialog .llm-only").forEach((n) => (n.hidden = !type.startsWith("llm.") || type === "llm.translate"));
+    const background = $("cmd-run").value === "background";
+    document.querySelectorAll("#command-dialog .script-only").forEach((n) =>
+      (n.hidden = type !== "script.run" || (n.classList.contains("background-only") && !background)));
   }
 
   function openEditor(record) {
@@ -548,6 +635,13 @@
     $("cmd-prompt").value = params.prompt || "";
     $("cmd-speak").checked = out.speak !== false;
     $("cmd-show").checked = out.show !== false;
+    const scripts = (scriptsData ? scriptsData.scripts : []);  // CMD-26: a registered script and its run mode
+    fillSelect($("cmd-script"), scripts.length ? scripts.map((s) => [s.id, s.title]) : [["", t("ui.commands.no_scripts")]],
+      params.script || (scripts[0] ? scripts[0].id : ""));
+    $("cmd-run").value = params.run || "foreground";
+    $("cmd-if-running").value = params.if_running || "refuse";
+    $("cmd-task-timeout").value = params.timeout_s || "";
+    if (!record && type === "script.run") $("cmd-data-mode").value = "optional";
     showFor(type);
     $("cmd-findings").replaceChildren();
     $("cmd-suggestions").replaceChildren();
@@ -573,6 +667,10 @@
     } else if (type.startsWith("llm.")) {
       params.history = parseInt($("cmd-history").value, 10);
       if (type === "llm.explain" && params.history < 1) params.history = 1;
+    } else if (type === "script.run") {
+      Object.assign(params, { script: $("cmd-script").value, run: $("cmd-run").value, if_running: $("cmd-if-running").value });
+      const limit = parseFloat($("cmd-task-timeout").value);
+      if (params.run === "background" && limit > 0) params.timeout_s = limit; else delete params.timeout_s;
     }
     const prompt = $("cmd-prompt").value.trim();
     if (type.startsWith("llm.") && type !== "llm.translate") { if (prompt) params.prompt = prompt; else delete params.prompt; }
@@ -1324,6 +1422,10 @@
     $("plan-cancel").addEventListener("click", () => $("plan-dialog").close());
     $("command-new").addEventListener("click", () => openEditor(null));
     $("cmd-type").addEventListener("change", (e) => showFor(e.target.value));
+    $("cmd-run").addEventListener("change", () => showFor($("cmd-type").value));
+    $("script-new").addEventListener("click", () => openScript(null));
+    $("sc-cancel").addEventListener("click", () => $("script-dialog").close());
+    $("sc-save").addEventListener("click", () => saveScript().catch(Tk.showError));
     $("cmd-cancel").addEventListener("click", () => $("command-dialog").close());
     $("cmd-check").addEventListener("click", () => checkRecord().catch(Tk.showError));
     $("cmd-suggest").addEventListener("click", suggestPhrases);
