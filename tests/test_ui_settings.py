@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from tamakamo.contracts.input import EchoStatus, SampleTake, WakeCheck, WakeSample
+from tamakamo.contracts.input import EchoStatus, MicCheck, SampleTake, WakeCheck, WakeSample
 from tamakamo.contracts.platform import AudioDeviceInfo
 from tamakamo.core.bus import EventBus
 from tamakamo.core.clock import SessionClock
@@ -29,6 +29,7 @@ class SampleInput(FakeInput):
         super().__init__()
         self.stored = [WakeSample("sample-1", "2026-12-10T10:00:00+01:00", 1.7)]
         self.next_take = SampleTake(WakeSample("sample-2", "2026-12-10T10:01:00+01:00", 1.6), None, 0.9, -24.0)
+        self.next_check = MicCheck(None, 1.4, -26.0, -9.5)
 
     def samples(self) -> list[WakeSample]:
         return list(self.stored)
@@ -49,6 +50,9 @@ class SampleInput(FakeInput):
 
     def check_wake(self, seconds: float) -> WakeCheck:
         return WakeCheck(seconds, 3, {"dtw": 3, "sherpa_kws": 2})
+
+    def check_microphone(self, timeout_s: float = 15.0) -> MicCheck:
+        return self.next_check
 
     def echo_status(self) -> EchoStatus:
         return EchoStatus("speex", True, False, 12.5)
@@ -167,6 +171,18 @@ def test_wake_page_records_and_confirms_with_a_sound(rig: Rig) -> None:
     rig.input.next_take = SampleTake(None, "busy")
     rig.call("POST", "/api/wake/samples/record", {})
     assert rig.output.cues == ["chime", "low"]  # nothing was recorded: no sound
+
+
+def test_audio_page_microphone_check(rig: Rig) -> None:
+    """FRS-3: "say something" gives the verdict and level only, with the confirmation sounds."""
+    status, body, _ = rig.call("POST", "/api/audio/check", {})
+    assert status == 200 and body == {"reason": None, "speech_s": 1.4, "level_db": -26.0, "peak_db": -9.5}
+    assert rig.output.cues == ["chime"]
+    rig.input.next_check = MicCheck("too_quiet", 1.0, -51.0, -40.0)
+    assert rig.call("POST", "/api/audio/check", {})[1]["reason"] == "too_quiet" and rig.output.cues[-1] == "low"
+    rig.input.next_check = MicCheck("not_listening")
+    rig.call("POST", "/api/audio/check", {})
+    assert rig.output.cues == ["chime", "low"]
 
 
 def test_wake_samples_play_delete_and_delete_all_after_confirmation(rig: Rig) -> None:

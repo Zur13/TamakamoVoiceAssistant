@@ -598,6 +598,26 @@ class App:
             self.bus.publish(CommandsChanged(self.commands_file.version))
             log.info("%d commands disabled with their language (LNG-5)", len(command_ids))
 
+    def _retitle_builtins(self) -> None:
+        """AC-18: a built-in command whose title is still a shipped one follows the interface language;
+        a title the user changed stays."""
+        commands_file = getattr(self, "commands_file", None)
+        if commands_file is None:
+            return
+        ids = ("echo", "question", "repeat", "explain", "stop")
+        languages = [info.language for info in self.locales.languages()]
+        shipped = {cid: {self.locales.text(f"command.title.{cid}", code) for code in languages} for cid in ids}
+        wanted = {cid: self.locales.text(f"command.title.{cid}", self.ui_language()) for cid in ids}
+        records = commands_file.raw_records()
+        changed = False
+        for record in records:
+            cid = record.get("id")
+            if record.get("builtin") and cid in wanted and record.get("title") in shipped[cid] and record.get("title") != wanted[cid]:
+                record["title"] = wanted[cid]
+                changed = True
+        if changed and commands_file.save(records) == []:
+            self.bus.publish(CommandsChanged(commands_file.version))
+
     def _change_command_language(self) -> None:
         """LNG-9: built-in commands get the shipped phrases of the new language; listening is rebuilt
         with that language's recogniser and trap words."""
@@ -656,8 +676,10 @@ class App:
         """Apply a changed setting where it acts: a page's change or a hand edit alike (D6)."""
         keys = set(event.keys)
         get = self.settings.get
-        if "ui.language" in keys and self.tray is not None:
-            self.tray.refresh()
+        if "ui.language" in keys:
+            self._retitle_builtins()
+            if self.tray is not None:
+                self.tray.refresh()
         if "languages.command" in keys:
             threading.Thread(target=self._change_command_language, name="command-language", daemon=True).start()
         if "audio.input_device" in keys and self.voice is not None:

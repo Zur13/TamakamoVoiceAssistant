@@ -41,6 +41,7 @@ class CommandsApi:
             ("POST", "/api/commands/test/text", self.test_text),
             ("POST", "/api/commands/test/voice", self.test_voice),
             ("POST", "/api/commands/translate/drafts", self.translate_drafts),
+            ("POST", "/api/commands/suggest", self.suggest),
             ("PUT", "/api/commands/{command_id}/enabled", self.set_enabled),
             ("DELETE", "/api/commands/{command_id}", self.delete),
         ]
@@ -68,6 +69,34 @@ class CommandsApi:
     def _record(self, request: ApiRequest) -> dict[str, Any] | None:
         record = request.body.get("record") if isinstance(request.body, dict) else None
         return record if isinstance(record, dict) else None
+
+    def suggest(self, request: ApiRequest) -> ApiResponse:
+        """LNG-11: phrases the LLM proposes for the command language; each passes CMD-3 here, and only
+        the user's save applies one."""
+        record = self._record(request)
+        if record is None:
+            return _bad("record")
+        editor = self._editor()
+        language = str(editor.listing()["language"])
+        source, texts = editor.suggestion_source(record)
+        llm = self.b.llm_admin
+        if not texts:
+            return ApiResponse(body={"language": language, "suggestions": [], "error": "no_source"})
+        if llm is None:
+            return ApiResponse(body={"language": language, "suggestions": [], "error": "llm_unavailable"})
+        result = llm.suggest({f"p{i}": text for i, text in enumerate(texts)}, source, language, "phrases")
+        suggestions, seen = [], set()
+        for key in sorted(result.texts, key=lambda k: int(k[1:]) if k[1:].isdigit() else 0):
+            phrase = result.texts[key]
+            if phrase.lower() in seen:
+                continue
+            seen.add(phrase.lower())
+            draft = {**record, "phrases": {**(record.get("phrases") or {}), language: [phrase]}}
+            _, findings = editor.check(draft)
+            index = int(key[1:]) if key[1:].isdigit() and int(key[1:]) < len(texts) else 0
+            suggestions.append({"phrase": phrase, "source": texts[index], "refused": any(f.level == "error" for f in findings),
+                                "findings": [asdict(f) for f in findings]})  # fmt: skip
+        return ApiResponse(body={"language": language, "suggestions": suggestions, "error": result.error})
 
     def check(self, request: ApiRequest) -> ApiResponse:
         record = self._record(request)

@@ -197,6 +197,12 @@ class CommandsEditor(Protocol):
 
     def match(self, text: str, matched_command: str | None = None) -> PhraseMatch: ...
 
+    def suggestion_source(self, record: Mapping[str, Any]) -> tuple[str, list[str]]:
+        """LNG-11: (language, texts) the LLM translates into phrases of the command language: the
+        record's English phrases, the shipped English phrases of a built-in command, English phrases from
+        the translate templates, or else its title."""
+        ...
+
     def translate_drafts(self, source: str, target: str, reverse: bool, explain: bool) -> list[dict[str, Any]]:
         """CMD-6: one or two command records from the command language's templates; phrases empty when
         no template fits (manual input)."""

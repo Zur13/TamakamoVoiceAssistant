@@ -161,7 +161,7 @@ class Engines:
 class _Job:
     """A service job of the audio loop while idle: a wake sample take or the control check (FRS-7)."""
 
-    kind: str  # "sample", "check" or "command"
+    kind: str  # "sample", "speech" (the microphone check), "check" or "command"
     seconds: float = 0.0
     done: threading.Event = field(default_factory=threading.Event)
     start: int = -1
@@ -277,6 +277,12 @@ class PhraseCommandDataPipeline:
         job = _Job("sample")
         return self._run_job(job, timeout_s, lambda: (job.take, job.reason))
 
+    def record_speech(self, timeout_s: float) -> tuple[np.ndarray | None, str | None]:
+        """The microphone check (FRS-3): like a sample take, but long speech ends the take at the capture
+        limit instead of refusing it. (take, refusal)."""
+        job = _Job("speech")
+        return self._run_job(job, timeout_s, lambda: (job.take, job.reason))
+
     def count_triggers(self, seconds: float) -> tuple[int, dict[str, int], str | None]:
         """Distinct wake triggers within ``seconds``; no intake opens meanwhile. Blocks."""
         job = _Job("check", seconds=float(seconds))
@@ -344,7 +350,7 @@ class PhraseCommandDataPipeline:
         if job.start < 0:
             job.start = frame.position
             job.end = frame.position + int(job.seconds * SAMPLE_RATE)
-            if job.kind == "sample":
+            if job.kind in ("sample", "speech"):
                 job.audio = list(self._raw_tail)
         if job.kind == "command":
             self._step_command_test(job, frame, speech, end)
@@ -373,7 +379,11 @@ class PhraseCommandDataPipeline:
             return
         if (end - job.last_speech) / SAMPLE_RATE < SAMPLE_END_SILENCE_S:
             if waited >= SAMPLE_WAIT_S + SAMPLE_CAPTURE_MAX_S:
-                self._end_job(job, "too_long")
+                if job.kind == "speech":
+                    job.take = np.concatenate(job.audio)
+                    self._end_job(job)
+                else:
+                    self._end_job(job, "too_long")
             return
         job.take = np.concatenate(job.audio) if job.audio else np.zeros(0, np.float32)
         self._end_job(job)

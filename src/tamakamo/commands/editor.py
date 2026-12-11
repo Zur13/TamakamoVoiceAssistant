@@ -80,6 +80,7 @@ class CommandsEditorService:
             "language": language, "commands": commands, "enabled": enabled, "phrases": phrases,
             "warn_from": WARN_FROM, "confirm_from": CONFIRM_FROM,
             "trap_words": bool(self._builtin_set(language).get("trap_words")),
+            "builtin_set": bool(self._builtin_set(language).get("commands")),
         }  # fmt: skip
 
     # --- checks and saves (CMD-1, CMD-3) --------------------------------------------------------------
@@ -215,9 +216,28 @@ class CommandsEditorService:
 
     # --- Translate wizard (CMD-6, LNG-8, LNG-13) ------------------------------------------------------
 
-    def _phrases(self, source: str, target: str) -> list[str]:
+    def suggestion_source(self, record: Mapping[str, Any]) -> tuple[str, list[str]]:
+        own = [str(p) for p in ((record.get("phrases") or {}).get("en") or []) if str(p).strip()]
+        if own:
+            return "en", own
+        english = self._builtin_set("en")
+        shipped = ((english.get("commands") or {}).get(str(record.get("id", ""))) or {}).get("phrases") or []
+        if record.get("builtin") and shipped:
+            return "en", [str(p) for p in shipped]
+        action = record.get("action") or {}
+        params = action.get("params") or {}
+        if action.get("type") == "llm.translate" and params.get("from") and params.get("to"):
+            phrases = self._phrases(str(params["from"]), str(params["to"]), template_language="en")
+            if phrases:
+                return "en", phrases
+        title = str(record.get("title") or "").strip()
+        return ("en", [title]) if title else ("en", [])
+
+    def _phrases(self, source: str, target: str, template_language: str | None = None) -> list[str]:
+        """Phrases from the translate templates of the command language (or of ``template_language``,
+        read as if it were the command language: LNG-11 translates the English ones)."""
         language = self._language()
-        spec = self._builtin_set(language).get("translate") or {}
+        spec = self._builtin_set(template_language or language).get("translate") or {}
         names = spec.get("languages") or {}
         if target == language and source in names:
             templates, code, prefix = spec.get("from") or [], source, "from"

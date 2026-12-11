@@ -19,7 +19,7 @@ from tamakamo.contracts.input import SAMPLE_RATE, Detection
 from tamakamo.core.clock import SessionClock
 from tamakamo.input.echo import EchoStage
 from tamakamo.input.pipeline import Engines, PhraseCommandDataPipeline
-from tamakamo.input.samples import MARGIN_S, SampleStore, judge, trim
+from tamakamo.input.samples import MARGIN_S, SampleStore, judge, judge_level, trim
 from tamakamo.input.service import InputContext, VoiceInput
 from tamakamo.input.sources import FileSource
 from test_pipeline import ECHO, FakeData, LevelVad, Phrases, ScriptedRecognizer, at, audio
@@ -148,6 +148,52 @@ def test_record_without_speech_is_refused(recording_bus, tmp_path: Path, monkeyp
     with Rig(recording_bus.bus, audio(4.0, []), TimedDetector([]), tmp_path) as rig:
         result = rig.voice.record_sample(timeout_s=10)
         assert result.sample is None and result.reason == "no_speech" and rig.voice.samples() == []
+
+
+@pytest.mark.parametrize(
+    ("audio_in", "reason"),
+    [
+        (take(0.5, 1.0, 0.8), None),
+        (take(0.5, 4.5, 0.8), None),  # long speech is fine here, unlike a wake sample
+        (take(0.5, 0.3, 0.8), None),
+        (take(0.5, 1.0, 0.8, amplitude=0.006), "too_quiet"),
+        (take(0.5, 1.0, 0.8, amplitude=1.2), "too_loud"),
+        (np.zeros(S, np.float32), "no_speech"),
+    ],
+)
+def test_the_microphone_check_judges_only_the_level(audio_in: np.ndarray, reason: str | None) -> None:
+    """FRS-3: speech heard; its level neither too low nor too high."""
+    speech_s, level, peak, refusal = judge_level(np.clip(audio_in, -1.0, 1.0))
+    assert refusal == reason
+    if reason is None:
+        assert speech_s > 0.2 and level is not None and peak is not None and level < peak < 0
+
+
+def test_the_microphone_check_listens_once_and_keeps_nothing(recording_bus, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    detector = TimedDetector([at(1.6)])
+    with Rig(recording_bus.bus, audio(4.0, [(1.0, 1.9)]), detector, tmp_path / "samples") as rig:
+        result = rig.voice.check_microphone(timeout_s=10)
+        assert result.reason is None and 0.8 < result.speech_s < 1.0
+        assert result.level_db is not None and result.peak_db is not None and result.level_db > -30
+        assert rig.voice.samples() == [] and rig.requests == [] and detector.resets >= 1
+
+
+def test_the_microphone_check_reports_silence(recording_bus, tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import tamakamo.input.pipeline as pipeline_module
+
+    monkeypatch.setattr(pipeline_module, "SAMPLE_WAIT_S", 1.0)
+    with Rig(recording_bus.bus, audio(4.0, []), TimedDetector([]), tmp_path) as rig:
+        assert rig.voice.check_microphone(timeout_s=10).reason == "no_speech"
+
+
+def test_long_speech_ends_the_microphone_check_at_the_capture_limit(recording_bus, tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import tamakamo.input.pipeline as pipeline_module
+
+    monkeypatch.setattr(pipeline_module, "SAMPLE_CAPTURE_MAX_S", 1.0)
+    monkeypatch.setattr(pipeline_module, "SAMPLE_WAIT_S", 1.0)
+    with Rig(recording_bus.bus, audio(6.0, [(0.5, 5.5)]), TimedDetector([]), tmp_path) as rig:
+        result = rig.voice.check_microphone(timeout_s=10)
+        assert result.reason is None and result.speech_s > 1.0
 
 
 def test_the_control_check_counts_repetitions_without_an_intake(recording_bus, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]

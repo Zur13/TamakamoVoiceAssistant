@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Tamakamo Voice Assistant contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Autostart, single instance and tray (INS-9, AC-17, RUN-5, RUN-12).
+"""Autostart, single instance and tray (INS-9, AC-17, V8, RUN-5, RUN-12).
 
 Autostart runs on a scratch key under ``HKCU\\Software``, never on the real ``Run`` key. The live tray
 test shows an icon for a moment, so it runs only with ``TAMAKAMO_TEST_TRAY=1``.
@@ -34,6 +34,7 @@ def scratch() -> Iterator[str]:
 
 
 def test_autostart_follows_what_windows_records(scratch: str) -> None:
+    """V8: on, disabled in Task Manager, then off; the next test covers an entry removed outside the app."""
     autostart = WindowsAutostart(lambda: '"C:\\Apps\\Tamakamo\\pythonw.exe" -m tamakamo',
                                  run_key=scratch + r"\Run", approved_key=scratch + r"\Approved")  # fmt: skip
     assert autostart.state().reason == "no_entry"

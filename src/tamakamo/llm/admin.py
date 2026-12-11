@@ -8,11 +8,13 @@ it waits its turn (LLM-7) and loads the model if needed (LLM-5); it never enters
 """
 
 import logging
+import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
-from tamakamo.contracts.llm import LlmModelDetails, LlmRequest, LlmStatus, LlmTestResult
+from tamakamo.contracts.llm import LlmModelDetails, LlmRequest, LlmStatus, LlmSuggestion, LlmTestResult
+from tamakamo.core.languages import english_name
 from tamakamo.core.clock import CancelFlag
 from tamakamo.llm.providers.lmstudio import is_local_address, lmstudio_installed
 from tamakamo.llm.service import LlmService
@@ -25,6 +27,38 @@ HINTS = {
     "llm_timeout": "llm.hint.timeout",
     "context_too_long": "llm.hint.context",
 }
+
+SUGGEST_PROMPTS = {
+    "phrases": "These are voice command phrases of a voice assistant in {source}. Translate each into {target} "
+    "as a short phrase a person would say to give that command: common everyday words, no punctuation, "
+    "no quotes, no names of the assistant.",
+    "responses": "These are short messages a voice assistant speaks in {source}. Translate each into {target}, "
+    "short and natural to hear.",
+}
+SUGGEST_FORMAT = (
+    "Every line below has the form `key: text`. Reply only with the same keys in the same form, one line "
+    "each, without language tags, notes or explanations.\n\n{lines}"
+)
+_TAG = re.compile(r"</?[a-z]{2,3}(?:-[A-Za-z0-9]+)?>")
+_LINE = re.compile(r"^\s*(?:[-*]\s*)?`?([A-Za-z0-9_.-]+)`?\s*[:=]\s*(.*?)\s*$")
+
+
+def parse_suggestions(text: str, keys: set[str], kind: str) -> dict[str, str]:
+    """``key: text`` lines of the reply for the asked keys; tags, quotes and (for phrases) end
+    punctuation removed."""
+    out: dict[str, str] = {}
+    for line in _TAG.sub("", text).splitlines():
+        m = _LINE.match(line)
+        if m is None or m.group(1) not in keys or m.group(1) in out:
+            continue
+        value = m.group(2).strip()
+        for _ in range(2):  # "Echo". and "Echo." alike
+            value = value.strip("\"'«»“”„`").strip()
+            if kind == "phrases":
+                value = value.rstrip(".!?;:,").strip()
+        if value:
+            out[m.group(1)] = value
+    return out
 
 
 class LlmPageAdmin:
@@ -77,6 +111,27 @@ class LlmPageAdmin:
             return ""
         req = LlmRequest("", "", answer_language, languages, {}, {}, action_type="llm.answer")
         return service.prompt.build(req, True)
+
+    def suggest(self, texts: Mapping[str, str], source: str, target: str, kind: str) -> LlmSuggestion:
+        """LNG-11: one request through the service; the user confirms what applies."""
+        service = self._service()
+        if service is None or not service.model_id:
+            return LlmSuggestion({}, "llm_unavailable")
+        if not texts:
+            return LlmSuggestion({})
+        lines = "\n".join(f"{key}: {' '.join(str(text).split())}" for key, text in texts.items())
+        prompt = SUGGEST_PROMPTS.get(kind, SUGGEST_PROMPTS["responses"]).format(
+            source=english_name(source), target=english_name(target)) + "\n" + SUGGEST_FORMAT.format(lines=lines)
+        req = LlmRequest("", prompt, target, (target,), {}, {}, action_type="llm.translate")
+        pieces: list[str] = []
+        for delta in service.stream(req, CancelFlag()):
+            if delta.error is not None:
+                log.info("llm suggestion: %s", delta.error)
+                return LlmSuggestion({}, delta.error)
+            pieces.append(delta.text)
+        found = parse_suggestions("".join(pieces), set(texts), kind)
+        log.info("llm suggestion: %d of %d texts", len(found), len(texts))
+        return LlmSuggestion(found, None if found else "llm_empty")
 
     def test(self, answer_language: str, languages: tuple[str, ...]) -> LlmTestResult:
         service = self._service()

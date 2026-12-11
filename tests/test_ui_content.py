@@ -17,12 +17,12 @@ from typing import Any
 import numpy as np
 import pytest
 
-from tamakamo.contracts.llm import LlmDelta, LlmModelDetails, LlmStatus, LlmTestResult
+from tamakamo.contracts.llm import LlmDelta, LlmModelDetails, LlmStatus, LlmSuggestion, LlmTestResult
 from tamakamo.core.bus import EventBus
 from tamakamo.core.clock import SessionClock
 from tamakamo.core.files import load_yaml_file
 from tamakamo.core.responses import ResponseFiles
-from tamakamo.llm.admin import LlmPageAdmin
+from tamakamo.llm.admin import LlmPageAdmin, parse_suggestions
 from tamakamo.llm.prompt import PromptBuilder
 from tamakamo.output.cues import PEAK, cue_sound, read_user_sound
 from tamakamo.ui.api import UiApi, UiBackends
@@ -158,12 +158,35 @@ def test_the_llm_test_measures_and_suggests_causes() -> None:
     assert "<ru>...</ru> Russian, <en>...</en> English" in prompt
 
 
+def test_suggestions_are_parsed_by_key_and_cleaned() -> None:
+    text = '<de>p0: "Echo".</de>\np1: Tonprüfung!\nnote: ignore\np0: again\n- `p2`: Wiederhole'
+    assert parse_suggestions(text, {"p0", "p1", "p2"}, "phrases") == {"p0": "Echo", "p1": "Tonprüfung", "p2": "Wiederhole"}
+    assert parse_suggestions("busy: Das Skript läuft noch.", {"busy"}, "responses") == {"busy": "Das Skript läuft noch."}
+
+
+def test_a_suggestion_is_one_request_through_the_service() -> None:
+    """LNG-11: outside history, through the service's queue; the reply is parsed by key."""
+    service = FakeService([LlmDelta("p0: eco\n"), LlmDelta("p1: prova "), LlmDelta("audio")])
+    admin = LlmPageAdmin(lambda: service, lambda: FakeProvider())  # type: ignore[arg-type,return-value]
+    result = admin.suggest({"p0": "echo", "p1": "sound check"}, "en", "pt", "phrases")
+    assert result.texts == {"p0": "eco", "p1": "prova audio"} and result.error is None
+    req = service.requests[0]
+    assert "Portuguese" in req.command_prompt and "p1: sound check" in req.command_prompt
+    assert req.history == () and req.answer_language == "pt" and req.action_type == "llm.translate"
+    assert LlmPageAdmin(lambda: None, lambda: None).suggest({"a": "b"}, "en", "pt", "responses").error == "llm_unavailable"
+    nothing = LlmPageAdmin(lambda: FakeService([LlmDelta("I cannot help")]), lambda: FakeProvider())  # type: ignore[arg-type,return-value]
+    assert nothing.suggest({"a": "b"}, "en", "pt", "responses").error == "llm_empty"
+    failing = LlmPageAdmin(lambda: FakeService([LlmDelta("", error="llm_timeout")]), lambda: FakeProvider())  # type: ignore[arg-type,return-value]
+    assert failing.suggest({"a": "b"}, "en", "pt", "responses").error == "llm_timeout"
+
+
 # --- the pages over HTTP -------------------------------------------------------------------------------
 
 
 class FakeLlmAdmin:
     def __init__(self) -> None:
         self.tests: list[tuple[str, tuple[str, ...]]] = []
+        self.suggestions: list[tuple[dict[str, str], str, str, str]] = []
 
     def status(self) -> LlmStatus:
         return LlmStatus("not_running")
@@ -186,6 +209,10 @@ class FakeLlmAdmin:
 
     def service_prompt(self, answer_language: str, languages: tuple[str, ...]) -> str:
         return f"prompt for {answer_language}"
+
+    def suggest(self, texts: dict[str, str], source: str, target: str, kind: str) -> LlmSuggestion:
+        self.suggestions.append((dict(texts), source, target, kind))
+        return LlmSuggestion({code: f"[{target}] {text}" for code, text in texts.items()})
 
 
 @dataclass
@@ -280,6 +307,22 @@ def test_responses_page_edits_previews_and_restores(rig: Rig) -> None:
     assert not next(e for e in body["entries"]["en"] if e["code"] == "busy")["edited"]
     rig.call("PUT", "/api/responses/settings", {"mode": "both", "speak_reason": True})
     assert (rig.settings.data["responses.mode"], rig.settings.data["responses.speak_reason"]) == ("both", True)
+
+
+def test_missing_response_texts_are_suggested_and_saved_only_by_the_user(rig: Rig) -> None:
+    """LNG-11, RSP-2: a language without shipped texts gets LLM suggestions for confirmation."""
+    rig.settings.data["languages.output"] = ["ru", "en", "pt"]
+    entries = rig.call("GET", "/api/responses")[1]["entries"]["pt"]
+    assert entries and all(e["text"] is None for e in entries)
+    status, body = rig.call("POST", "/api/responses/suggest", {"language": "pt"})
+    assert status == 200 and body["error"] is None
+    assert body["suggestions"]["busy"] == "[pt] That script is still running"
+    texts, source, target, kind = rig.llm.suggestions[0]
+    assert (source, target, kind) == ("en", "pt", "responses") and set(texts) == {e["code"] for e in entries}
+    assert all(e["text"] is None for e in rig.call("GET", "/api/responses")[1]["entries"]["pt"])  # nothing applied
+    assert rig.call("POST", "/api/responses/suggest", {"language": "ru"})[1]["suggestions"] == {}  # shipped: nothing asked
+    assert len(rig.llm.suggestions) == 1
+    assert rig.call("POST", "/api/responses/suggest", {"language": "zz"})[0] == 400
 
 
 def test_cues_page_switches_sounds_previews_and_uploads(rig: Rig) -> None:

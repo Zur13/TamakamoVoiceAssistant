@@ -302,6 +302,19 @@ class SampleTake:
 
 
 @dataclass(frozen=True, slots=True)
+class MicCheck:
+    """The "say something" check of the Audio page and the wizard's audio step (FRS-3), on the raw
+    microphone: the VAD heard speech and its level is neither too low nor too high. ``reason`` is None
+    when it passed, else ``busy``, ``not_listening``, ``no_speech``, ``too_quiet``, ``too_loud`` or
+    ``timeout``. ``level_db`` is the speech RMS and ``peak_db`` its peak, both dBFS."""
+
+    reason: str | None
+    speech_s: float = 0.0
+    level_db: float | None = None
+    peak_db: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class WakeCheck:
     """Control check (FRS-7): distinct triggers in the window and per detector; it never blocks."""
 
@@ -372,6 +385,10 @@ class InputAdmin(Protocol):
         ...
 
     def echo_status(self) -> EchoStatus: ...
+
+    def check_microphone(self, timeout_s: float = 15.0) -> MicCheck:
+        """Blocks while the user says something (FRS-3); nothing is kept and no intake opens."""
+        ...
 
     def test_command(self, timeout_s: float = 15.0) -> CommandTest:
         """Blocks while the user says one command phrase, without the wake phrase (CMD-4)."""

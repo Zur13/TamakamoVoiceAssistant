@@ -6,7 +6,7 @@
 import http.client
 import json
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +17,7 @@ from tamakamo.commands.phrase_rules import check_phrases, similarity
 from tamakamo.commands.records import CommandsFile, builtin_commands
 from tamakamo.contracts.events import CommandsChanged
 from tamakamo.contracts.input import CommandResult, CommandTest, PhraseIssue
+from tamakamo.contracts.llm import LlmSuggestion
 from tamakamo.core.bus import EventBus
 from tamakamo.core.clock import SessionClock
 from tamakamo.core.files import load_yaml_file
@@ -260,6 +261,73 @@ def test_restore_over_http_asks_before_replacing(page: Http) -> None:
     assert status == 409 and body["effect"] == "Replace stop?"
     assert page.call("POST", "/api/commands/restore", {}, confirm=body["confirm"])[1]["ok"] is True
     assert page.editor._file.current.get("stop").phrases["en"] == ("stop", "cancel")
+
+
+# --- LLM suggestions for a language without shipped phrases (LNG-11) ----------------------------------
+
+
+def shipped_or_none(language: str) -> dict[str, Any]:
+    path = ROOT / "builtin" / f"{language}.yaml"
+    return load_yaml_file(path).data if path.exists() else {}
+
+
+@dataclass
+class SuggestingLlm:
+    answers: dict[str, str]
+    calls: list[tuple[dict[str, str], str, str, str]] = field(default_factory=list)
+
+    def suggest(self, texts: dict[str, str], source: str, target: str, kind: str) -> LlmSuggestion:
+        self.calls.append((dict(texts), source, target, kind))
+        return LlmSuggestion({key: self.answers[text] for key, text in texts.items() if text in self.answers})
+
+
+@pytest.fixture
+def unshipped(tmp_path: Path, recording_bus) -> CommandsEditorService:  # type: ignore[no-untyped-def]
+    file = CommandsFile(tmp_path / "commands.yaml")
+    file.load(builtin_commands(builtin("en"), "en", {}))
+    vocabulary = lambda language, phrases: [PhraseIssue(p, ("xyz",)) for p in phrases if "xyz" in p]  # noqa: E731
+    return CommandsEditorService(file, recording_bus.bus, language=lambda: "xx", builtin_set=shipped_or_none,
+                                 readiness=lambda c: None, vocabulary=vocabulary)  # fmt: skip
+
+
+def test_the_suggestion_source_is_english(unshipped: CommandsEditorService) -> None:
+    listing = unshipped.listing()
+    assert listing["builtin_set"] is False and listing["language"] == "xx"
+    echo = next(c["record"] for c in listing["commands"] if c["record"]["id"] == "echo")
+    assert unshipped.suggestion_source(echo) == ("en", ["echo", "sound check"])
+    no_english = dict(echo, phrases={})
+    assert unshipped.suggestion_source(no_english) == ("en", ["echo", "sound check"])  # the shipped English phrases
+    translate = {"title": "T", "phrases": {}, "action": {"type": "llm.translate", "params": {"from": "it", "to": "xx"}}}
+    assert unshipped.suggestion_source(translate) == ("en", ["translate from italian"])
+    reverse = {"title": "T", "phrases": {}, "action": {"type": "llm.translate", "params": {"from": "xx", "to": "ru"}}}
+    assert unshipped.suggestion_source(reverse) == ("en", ["translate into russian"])
+    assert unshipped.suggestion_source({"title": "Weather tip", "action": {"type": "llm.answer"}}) == ("en", ["Weather tip"])
+    assert unshipped.suggestion_source({"title": " ", "action": {"type": "llm.answer"}}) == ("en", [])
+
+
+def test_suggested_phrases_pass_the_phrase_check_and_nothing_is_saved(unshipped: CommandsEditorService, recording_bus) -> None:  # type: ignore[no-untyped-def]
+    """LNG-11: out-of-vocabulary suggestions are refused; only the user's save applies a phrase."""
+    llm = SuggestingLlm({"echo": "eko", "sound check": "proba xyz"})
+    settings = FakeSettings()
+    backends = UiBackends(bus=recording_bus.bus, settings=settings, update_settings=settings.update,  # type: ignore[arg-type]
+                          strings=lambda lang: {}, text=lambda key, lang: key, app_state=lambda: "idle",
+                          missing=lambda: [], commands_editor=unshipped, llm_admin=llm)  # type: ignore[arg-type]  # fmt: skip
+    server = UiServer(all_routes(UiApi(backends)), PageHub(recording_bus.bus, UiApi(backends)).serve, port=0)
+    server.start()
+    try:
+        http_page = Http(server, unshipped)
+        echo = next(c["record"] for c in unshipped.listing()["commands"] if c["record"]["id"] == "echo")
+        status, body = http_page.call("POST", "/api/commands/suggest", {"record": echo})
+        assert status == 200 and body["language"] == "xx" and body["error"] is None
+        assert [(s["phrase"], s["source"], s["refused"]) for s in body["suggestions"]] == [
+            ("eko", "echo", False), ("proba xyz", "sound check", True)]
+        refused = body["suggestions"][1]["findings"]
+        assert any(f["code"] == "unknown_words" and f["words"] == ["xyz"] for f in refused)
+        assert llm.calls == [({"p0": "echo", "p1": "sound check"}, "en", "xx", "phrases")]
+        assert unshipped._file.current.get("echo").phrases.get("xx") is None  # nothing applied
+        assert http_page.call("POST", "/api/commands/suggest", {})[0] == 400
+    finally:
+        server.stop()
 
 
 def test_unused_imports_are_real() -> None:

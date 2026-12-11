@@ -79,6 +79,28 @@ def judge(audio: np.ndarray) -> tuple[np.ndarray, float, float | None, str | Non
     return sample, voiced, level, None
 
 
+def judge_level(audio: np.ndarray) -> tuple[float, float | None, float | None, str | None]:
+    """The microphone check (FRS-3): (seconds of speech, speech level dBFS, peak dBFS, refusal or None).
+
+    Codes: ``no_speech``, ``too_quiet``, ``too_loud``; the same limits as a wake sample, without its
+    length rules.
+    """
+    sample, voiced = trim(audio)
+    if sample.size == 0 or voiced <= 0:
+        return 0.0, None, None, "no_speech"
+    margin = int(MARGIN_S * SAMPLE_RATE)
+    core = sample[margin : max(margin + 1, sample.size - margin)]
+    rms = float(np.sqrt(np.mean(np.square(core, dtype=np.float64)))) if core.size else 0.0
+    level = 20 * math.log10(max(rms, 1e-6))
+    peak_abs = float(np.max(np.abs(sample)))
+    peak = 20 * math.log10(max(peak_abs, 1e-6))
+    if peak_abs >= CLIP:
+        return voiced, level, peak, "too_loud"
+    if level < QUIET_DB:
+        return voiced, level, peak, "too_quiet"
+    return voiced, level, peak, None
+
+
 class SampleStore:
     """The ``wake_samples`` folder; thread-safe."""
 

@@ -132,6 +132,15 @@ class LlmTestResult:
     hint: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class LlmSuggestion:
+    """LNG-11: texts the LLM translated, by the caller's keys, for the user to confirm; nothing is
+    applied here. ``error`` is an ``LlmErrorCode`` or ``llm_empty``."""
+
+    texts: Mapping[str, str]
+    error: str | None = None
+
+
 class LlmAdmin(Protocol):
     """llm -> ui: the LLM page (LLM-2 ... LLM-6, LLM-12)."""
 
@@ -151,6 +160,11 @@ class LlmAdmin(Protocol):
 
     def test(self, answer_language: str, languages: tuple[str, ...]) -> LlmTestResult:
         """A short request through the service, outside history; blocks (it may load the model)."""
+        ...
+
+    def suggest(self, texts: Mapping[str, str], source: str, target: str, kind: str) -> LlmSuggestion:
+        """LNG-11: ``texts`` translated from ``source`` into ``target`` through the service, outside
+        history; blocks. ``kind``: ``phrases`` (voice command phrases) or ``responses`` (spoken messages)."""
         ...
 
     def service_prompt(self, answer_language: str, languages: tuple[str, ...]) -> str:

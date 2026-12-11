@@ -1,0 +1,179 @@
+# SPDX-FileCopyrightText: 2026 Tamakamo Voice Assistant contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Acceptance scenarios over the real modules, without models, devices or the installer (requirements
+section 11; architecture section 9, stages 3 and 4).
+
+Each test follows one scenario as far as it runs without a microphone, speakers, LM Studio or a download;
+``docs/acceptance.md`` lists what remains for a live run.
+"""
+
+import http.client
+import json
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import pytest
+from test_app_wiring import NoOtherAudio, wait_for
+from test_history import record
+from test_ui import Client
+from voice_loop import FakePlayer, FakeSynth
+
+from tamakamo.app.wiring import App, AppOptions
+from tamakamo.core.paths import AppPaths
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@dataclass
+class Running:
+    app: App
+
+    def call(self, method: str, path: str, body: Any = None, confirm: str | None = None) -> tuple[int, Any]:
+        ui = self.app.ui
+        assert ui is not None
+        conn = http.client.HTTPConnection("127.0.0.1", ui.port, timeout=15)
+        headers = {"X-Tamakamo-Token": ui.token, "Content-Type": "application/json"}
+        if confirm:
+            headers["X-Tamakamo-Confirm"] = confirm
+        conn.request(method, path, body=json.dumps(body) if body is not None else None, headers=headers)
+        response = conn.getresponse()
+        raw = response.read()
+        conn.close()
+        if response.getheader("Content-Type", "").startswith("application/json"):
+            return response.status, json.loads(raw)
+        return response.status, raw.decode("utf-8")
+
+    def get(self, path: str) -> Any:
+        status, body = self.call("GET", path)
+        assert status == 200, body
+        return body
+
+    def confirmed(self, method: str, path: str, body: Any = None) -> tuple[str, Any]:
+        """A two-step operation (SEC-4): the effect first, then the confirmed call."""
+        status, first = self.call(method, path, body)
+        assert status == 409 and first["confirm"], first
+        status, done = self.call(method, path, body, confirm=first["confirm"])
+        assert status == 200, done
+        return first["effect"], done
+
+    def socket(self) -> Client:
+        ui = self.app.ui
+        assert ui is not None
+        client = Client(ui.port, f"tamakamo, token.{ui.token}", origin=f"http://127.0.0.1:{ui.port}")
+        assert client.status == 101
+        return client
+
+
+def start_app(folder: Path) -> App:
+    paths = AppPaths(ROOT, folder / "settings", folder / "local")
+    app = App(AppOptions(paths, catalog_file=folder / "none.json", models_dir=folder / "models", ui=True, ui_port=0,
+                         player=FakePlayer(FakeSynth()), other_audio=NoOtherAudio(), hotkeys=False, watch_devices=False))  # fmt: skip
+    app.start()
+    return app
+
+
+@pytest.fixture
+def running(tmp_path: Path) -> Iterator[Running]:
+    app = start_app(tmp_path)
+    try:
+        yield Running(app)
+    finally:
+        app.stop()
+
+
+def ask(running: Running, command_id: str, text: str) -> dict[str, Any]:
+    before = len(running.get("/api/history?limit=200")["entries"])
+    status, body = running.call("POST", "/api/text", {"command_id": command_id, "text": text})
+    assert status == 200, body
+    wait_for(lambda: len(running.get("/api/history?limit=200")["entries"]) > before)
+    entry_id = running.get("/api/history?limit=200")["entries"][-1]["id"]
+
+    def closed() -> dict[str, Any] | None:
+        entry = next(e for e in running.get("/api/history?limit=200")["entries"] if e["id"] == entry_id)
+        return entry if entry["status"] not in ("running", None) else None
+
+    wait_for(lambda: closed() is not None)
+    return closed()  # type: ignore[return-value]
+
+
+# --- AC-13: history on the main screen ------------------------------------------------------------------
+
+
+def test_ac13_history_chat_copy_delete_new_dialogue_restart_and_clear(tmp_path: Path) -> None:
+    app = start_app(tmp_path)
+    running = Running(app)
+    try:
+        first = ask(running, "echo", "hello there")
+        assert first["title"] == "Echo" and first["command_id"] == "echo" and first["data"] == "hello there"
+        assert first["t"] and first["t_answer"] and first["source"] == "text"
+        # without a voice model the echo cannot speak: the exchange closes as not_ready (CMD-7)
+        assert first["status"] == "error" and first["error"] == "not_ready"
+        second = ask(running, "echo", "second message")
+        assert running.get("/api/history/search?q=second")["entries"][0]["id"] == second["id"]
+        effect, _ = running.confirmed("DELETE", f"/api/history/{second['id']}")  # deleting asks first
+        assert effect and [e["id"] for e in running.get("/api/history")["entries"]] == [first["id"]]
+        # a spoken answer, as the voice loop records it (no voice model here)
+        answered = record(app.history, "r-voice", "2026-12-11T01:09:59Z", command_id="question",  # type: ignore[arg-type]
+                          title="Question", answer="Paris. It is the capital.")
+        assert app.history.explain_source(None).id == answered  # "explain more" would continue it
+    finally:
+        app.stop()
+    app = start_app(tmp_path)  # a restart keeps the history and what "explain more" continues
+    running = Running(app)
+    try:
+        assert {e["id"] for e in running.get("/api/history")["entries"]} == {first["id"], answered}
+        assert app.history.explain_source(None).id == answered
+        assert running.call("POST", "/api/history/new_dialog", {})[0] == 200
+        assert running.get("/api/history")["boundaries"]
+        assert app.history.explain_source(None) is None  # HIS-8: after "New dialogue" no_previous
+        export = running.call("POST", "/api/history/export", {"ids": [first["id"], answered]})[1]
+        assert "hello there" in export and "Paris. It is the capital." in export  # a text file of the chosen records
+        running.confirmed("POST", "/api/history/clear", {})
+        assert running.get("/api/history")["entries"] == []
+    finally:
+        app.stop()
+
+
+# --- AC-18: interface language without restart -----------------------------------------------------------
+
+
+def test_ac18_the_interface_switches_language_without_restart(running: Running) -> None:
+    client = running.socket()
+    try:
+        assert running.call("PUT", "/api/general", {"language": "ru"})[1] == {"language": "ru"}
+        assert client.until("language")["language"] == "ru"  # open pages reload their strings
+        assert running.get("/api/locales")["strings"]["ui.nav.settings"] == "Настройки"
+        wait_for(lambda: {"id": "echo", "title": "Эхо"} in running.get("/api/commands/list")["commands"])  # unedited titles follow
+        question = next(c["record"] for c in running.get("/api/commands")["commands"] if c["record"]["id"] == "question")
+        assert running.call("POST", "/api/commands/save", {"record": dict(question, title="Мой вопрос"), "original_id": "question"})[1]["ok"]
+        assert running.call("PUT", "/api/general", {"language": "en"})[0] == 200
+        assert client.until("language")["language"] == "en"
+        wait_for(lambda: {"id": "echo", "title": "Echo"} in running.get("/api/commands/list")["commands"])
+        assert {"id": "question", "title": "Мой вопрос"} in running.get("/api/commands/list")["commands"]  # the user's title stays
+        assert running.get("/api/locales")["strings"]["ui.nav.settings"] == "Settings"
+        assert running.call("PUT", "/api/general", {"language": "de"})[0] == 400  # no German interface in v1
+    finally:
+        client.close()
+
+
+# --- AC-2: a new data language through the Translate wizard ----------------------------------------------
+
+
+def test_ac2_translate_wizard_adds_a_german_command(running: Running) -> None:
+    """Without the download and the voice test: the phrases come from the templates, pass the phrase check
+    and the command answers a text test; it is not ready until a language model is configured."""
+    drafts = running.call("POST", "/api/commands/translate/drafts", {"from": "de", "to": "en", "reverse": True, "explain": False})[1]["drafts"]
+    records = [d["record"] for d in drafts]
+    assert [r["phrases"]["en"] for r in records] == [["translate from german"], ["translate into german"]]
+    assert all(d["errors"] == [] for d in drafts)
+    for record in records:
+        status, body = running.call("POST", "/api/commands/save", {"record": record, "original_id": None})
+        assert status == 200 and body["ok"], body
+    listing = running.get("/api/commands")
+    saved = {c["record"]["id"]: c for c in listing["commands"]}
+    assert saved["translate_de_en"]["record"]["data"] == {"language": "de", "mode": "required"}
+    assert saved["translate_de_en"]["ready"] is not None  # no LLM provider here: not ready (CMD-7)
+    match = running.call("POST", "/api/commands/test/text", {"text": "translate from german"})[1]
+    assert match["command_id"] == "translate_de_en" and match["exact"] is True

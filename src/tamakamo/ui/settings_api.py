@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from dataclasses import asdict
 from typing import Any
 
-from tamakamo.contracts.input import SampleTake, WakeSample
+from tamakamo.contracts.input import MicCheck, SampleTake, WakeSample
 from tamakamo.ui.api import UiApi, _bad, _field
 from tamakamo.ui.server import ApiRequest, ApiResponse, Route
 
@@ -47,6 +47,7 @@ class SettingsApi:
             ("GET", "/api/audio", self.audio),
             ("PUT", "/api/audio", self.set_audio),
             ("POST", "/api/audio/preview", self.preview_output),
+            ("POST", "/api/audio/check", self.check_microphone),
             ("GET", "/api/hotkeys", self.hotkeys),
             ("PUT", "/api/hotkeys", self.set_hotkey),
             ("POST", "/api/hotkeys/restore", self.restore_hotkeys),
@@ -93,6 +94,16 @@ class SettingsApi:
             "reason": take.reason, "speech_s": take.speech_s, "level_db": take.level_db,
             "samples": [sample_json(s) for s in inp.samples()],
         })  # fmt: skip
+
+    def check_microphone(self, _: ApiRequest) -> ApiResponse:
+        """FRS-3: "say something"; the result only, never audio."""
+        inp = self.b.input
+        if inp is None:
+            return ApiResponse(409, {"error": "not_listening"})
+        result: MicCheck = inp.check_microphone()
+        if self.b.output is not None and result.reason not in ("busy", "not_listening"):
+            self.b.output.play_cue(CONFIRM_SOUND if result.reason is None else REFUSE_SOUND)
+        return ApiResponse(body=asdict(result))
 
     def delete_sample(self, request: ApiRequest) -> ApiResponse:
         if self.b.input is None or not self.b.input.delete_sample(request.params["sample_id"]):

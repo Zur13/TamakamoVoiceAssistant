@@ -19,11 +19,20 @@ from tamakamo.contracts.common import DeviceStatus, RequestData
 from tamakamo.contracts.components import ComponentStore
 from tamakamo.contracts.core import EventBus, ProviderRegistry
 from tamakamo.contracts.events import CommandsChanged, InputState, PowerState, RequestReceived
-from tamakamo.contracts.input import CommandTest, EchoStatus, PhraseBook, Request, SampleTake, WakeCheck, WakeSample
+from tamakamo.contracts.input import (
+    CommandTest,
+    EchoStatus,
+    MicCheck,
+    PhraseBook,
+    Request,
+    SampleTake,
+    WakeCheck,
+    WakeSample,
+)
 from tamakamo.contracts.llm import LlmService
 from tamakamo.input.echo import EchoStage
 from tamakamo.input.pipeline import Engines
-from tamakamo.input.samples import SampleStore, judge
+from tamakamo.input.samples import SampleStore, judge, judge_level
 
 log = logging.getLogger(__name__)
 
@@ -163,6 +172,17 @@ class VoiceInput:
             return WakeCheck(seconds, 0, {}, "not_listening")
         triggers, by_detector, reason = self._pipeline.count_triggers(seconds)
         return WakeCheck(seconds, triggers, by_detector, reason)
+
+    def check_microphone(self, timeout_s: float = 15.0) -> MicCheck:
+        if self._paused or self.mic in ("lost", "busy"):
+            return MicCheck("not_listening")
+        take, reason = self._pipeline.record_speech(timeout_s)
+        if take is None:
+            return MicCheck(reason or "no_speech")
+        speech_s, level, peak, refusal = judge_level(take)
+        log.info("microphone check: %s", refusal or "ok")
+        return MicCheck(refusal, round(speech_s, 2), None if level is None else round(level, 1),
+                        None if peak is None else round(peak, 1))  # fmt: skip
 
     def test_command(self, timeout_s: float = 15.0) -> CommandTest:
         if self._paused or self.mic in ("lost", "busy"):

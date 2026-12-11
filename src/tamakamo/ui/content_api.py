@@ -33,6 +33,7 @@ class ContentApi:
             ("GET", "/api/llm/prompt", self.prompt),
             ("GET", "/api/responses", self.responses),
             ("PUT", "/api/responses/settings", self.set_response_settings),
+            ("POST", "/api/responses/suggest", self.suggest_responses),
             ("PUT", "/api/responses/{language}/{code}", self.set_response),
             ("POST", "/api/responses/{language}/{code}/restore", self.restore_response),
             ("POST", "/api/responses/{language}/{code}/preview", self.preview_response),
@@ -143,6 +144,28 @@ class ContentApi:
             ]  # fmt: skip
         return ApiResponse(body={"mode": str(get("responses.mode", "words")), "speak_reason": bool(get("responses.speak_reason", False)),
                                  "languages": list(languages), "entries": entries})  # fmt: skip
+
+    def suggest_responses(self, request: ApiRequest) -> ApiResponse:
+        """LNG-11: texts for the responses a language has none for, translated from English by the LLM;
+        the page fills them in and the user saves each one."""
+        body = request.body if isinstance(request.body, dict) else {}
+        language = body.get("language")
+        _, languages = self._profile()
+        catalog = self.b.responses
+        if not isinstance(language, str) or language not in languages or catalog is None:
+            return _bad("language")
+        english = {e.code: e.text for e in catalog.entries("en")}
+        texts = {}
+        for entry in catalog.entries(language):
+            source = english.get(entry.code)
+            if entry.text is None and source:
+                texts[entry.code] = source[0] if isinstance(source, tuple) else source
+        if not texts:
+            return ApiResponse(body={"language": language, "suggestions": {}, "error": None})
+        if self.b.llm_admin is None:
+            return ApiResponse(body={"language": language, "suggestions": {}, "error": "llm_unavailable"})
+        result = self.b.llm_admin.suggest(texts, "en", language, "responses")
+        return ApiResponse(body={"language": language, "suggestions": dict(result.texts), "error": result.error})
 
     def set_response_settings(self, request: ApiRequest) -> ApiResponse:
         body = request.body if isinstance(request.body, dict) else {}

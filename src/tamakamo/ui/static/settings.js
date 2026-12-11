@@ -162,6 +162,26 @@
     }
   }
 
+  async function micCheck() {  // FRS-3: "say something", on the raw microphone
+    const button = $("mic-check");
+    const status = $("mic-check-status");
+    button.disabled = true;
+    status.textContent = t("ui.audio.mic_check_speak");
+    status.className = "status-line active";
+    try {
+      const r = await api("POST", "/api/audio/check");
+      status.className = "status-line " + (r.reason ? "bad" : "good");
+      status.textContent = r.reason
+        ? t("ui.audio.mic_check." + r.reason)
+        : t("ui.audio.mic_check.ok", { level: Math.round(r.level_db) });
+    } catch (error) {
+      status.textContent = "";
+      Tk.showError(error);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   async function check() {
     const seconds = 20;
     const button = $("check");
@@ -530,6 +550,9 @@
     $("cmd-show").checked = out.show !== false;
     showFor(type);
     $("cmd-findings").replaceChildren();
+    $("cmd-suggestions").replaceChildren();
+    $("cmd-suggest-status").textContent = "";
+    $("cmd-suggest-row").hidden = d.builtin_set !== false;  // LNG-11: a command language without shipped phrases
     $("command-dialog").showModal();
   }
 
@@ -558,6 +581,34 @@
     r.output = Object.assign({}, r.output || {}, { speak: $("cmd-speak").checked, show: $("cmd-show").checked });
     if (answer) r.output.language = answer; else delete r.output.language;
     return r;
+  }
+
+  async function suggestPhrases() {  // LNG-11: the LLM proposes, CMD-3 checks, the user adds and saves
+    const button = $("cmd-suggest");
+    const status = $("cmd-suggest-status");
+    button.disabled = true;
+    status.className = "status-line active";
+    status.textContent = t("ui.suggest.waiting");
+    try {
+      const r = await api("POST", "/api/commands/suggest", { record: collectRecord() });
+      status.className = "status-line " + (r.error ? "bad" : "");
+      status.textContent = r.error ? t("ui.suggest.error." + r.error) : t("ui.suggest.phrases_hint");
+      $("cmd-suggestions").replaceChildren(...r.suggestions.map((s) => el("li", { class: s.refused ? "error" : "" },
+        el("strong", { text: s.phrase }), " ",
+        el("span", { class: "hint", text: "← " + s.source }), " ",
+        s.refused ? el("span", { text: s.findings.filter((f) => f.level === "error").map(findingText).join("; ") })
+          : el("button", { type: "button", class: "small", text: t("ui.suggest.use"), onclick: (e) => {
+            const area = $("cmd-phrases");
+            const lines = area.value.split("\n").map((p) => p.trim()).filter(Boolean);
+            if (!lines.includes(s.phrase)) area.value = lines.concat([s.phrase]).join("\n");
+            e.target.disabled = true;
+          } }))));
+    } catch (error) {
+      status.textContent = "";
+      Tk.showError(error);
+    } finally {
+      button.disabled = false;
+    }
   }
 
   async function checkRecord() {
@@ -645,13 +696,35 @@
       area.value = ((dr.record.phrases || {})[language] || []).join("\n");
       const findings = el("ul", { class: "findings" });
       renderFindings(findings, dr.errors, dr.findings);
-      area.addEventListener("change", async () => {
+      const recheck = async () => {
         dr.record.phrases = { [language]: area.value.split("\n").map((p) => p.trim()).filter(Boolean) };
         const check = await api("POST", "/api/commands/check", { record: dr.record });
         renderFindings(findings, check.errors, check.findings);
-      });
+      };
+      area.addEventListener("change", () => recheck().catch(Tk.showError));
+      const status = el("p", { class: "status-line" });
+      const suggest = area.value ? null : el("button", { type: "button", class: "secondary small", text: t("ui.suggest.phrases"),
+        onclick: async (e) => {  // LNG-11: no template fits this command language
+          e.target.disabled = true;
+          status.className = "status-line active";
+          status.textContent = t("ui.suggest.waiting");
+          try {
+            const r = await api("POST", "/api/commands/suggest", { record: dr.record });
+            const usable = r.suggestions.filter((x) => !x.refused).map((x) => x.phrase);
+            status.className = "status-line " + (r.error || !usable.length ? "bad" : "");
+            status.textContent = r.error ? t("ui.suggest.error." + r.error)
+              : usable.length ? t("ui.translate.suggested") : t("ui.translate.none_usable");
+            if (usable.length) { area.value = usable.join("\n"); await recheck(); }
+          } catch (error) {
+            status.textContent = "";
+            Tk.showError(error);
+          } finally {
+            e.target.disabled = false;
+          }
+        } });
       return el("div", { class: "draft" }, el("strong", { text: dr.record.title }),
-        el("p", { class: "hint", text: area.value ? t("ui.translate.from_template") : t("ui.translate.manual") }), area, findings);
+        el("p", { class: "hint", text: area.value ? t("ui.translate.from_template") : t("ui.translate.manual") }), area,
+        suggest ? el("div", { class: "controls" }, suggest) : null, status, findings);
     }));
     $("tr-save").disabled = drafts.length === 0;
   }
@@ -743,6 +816,7 @@
   // --- Responses and cues (RSP-3 ... RSP-6) --------------------------------------------------------
 
   let responses = null;
+  const responseSuggestions = {};  // language -> code -> text the LLM proposed (LNG-11), until saved
 
   function textOf(value) {
     return Array.isArray(value) ? value.join("\n") : value || "";
@@ -757,10 +831,14 @@
     select.replaceChildren(...r.languages.map((code) => el("option", { value: code, text: t("language.name." + code) })));
     select.value = r.languages.includes(current) ? current : r.languages[0];
     const language = select.value;
+    const suggested = responseSuggestions[language] || {};
+    $("response-suggest-row").hidden = !(r.entries[language] || []).some((e) => e.text === null);
     const rows = (r.entries[language] || []).map((e) => {
       const area = el("textarea", { rows: Array.isArray(e.text) ? Math.min(4, e.text.length) : 1, class: "response-text",
         placeholder: t("ui.responses.no_text"), "aria-label": t("response.code." + e.code) });
       area.value = textOf(e.text);
+      const proposal = e.text === null ? suggested[e.code] : undefined;
+      if (proposal) area.value = proposal;
       const mode = el("select", { class: "response-mode", "aria-label": t("ui.responses.mode") },
         el("option", { value: "", text: t("ui.responses.mode.default") }),
         ...["words", "cue", "both"].map((m) => el("option", { value: m, text: t("ui.responses.mode." + m) })));
@@ -778,8 +856,10 @@
           el("strong", { text: t("response.code." + e.code) }),
           el("span", { class: "response-code", text: e.code }),
           e.edited ? el("span", { class: "badge status-warning", text: t("ui.responses.edited") }) : null,
+          proposal ? el("span", { class: "badge status-warning", text: t("ui.suggest.suggested") }) : null,
           el("span", { class: "row-tools" },
             mode,
+            proposal ? el("button", { type: "button", class: "small", text: t("ui.suggest.save"), onclick: save }) : null,
             el("button", { type: "button", class: "small", text: t("ui.responses.listen"),
               onclick: () => api("POST", "/api/responses/" + language + "/" + e.code + "/preview").catch(Tk.showError) }),
             e.edited ? el("button", { type: "button", class: "small", text: t("ui.responses.restore"),
@@ -814,6 +894,27 @@
           el("button", { type: "button", class: "small", text: t("ui.responses.listen"),
             onclick: () => api("POST", "/api/cues/" + cue.name + "/preview").catch(Tk.showError) })));
     }));
+  }
+
+  async function suggestResponses() {  // LNG-11
+    const button = $("response-suggest");
+    const status = $("response-suggest-status");
+    const language = $("response-language").value;
+    button.disabled = true;
+    status.className = "status-line active";
+    status.textContent = t("ui.suggest.waiting");
+    try {
+      const r = await api("POST", "/api/responses/suggest", { language });
+      responseSuggestions[language] = Object.assign({}, responseSuggestions[language] || {}, r.suggestions);
+      status.className = "status-line " + (r.error ? "bad" : "");
+      status.textContent = r.error ? t("ui.suggest.error." + r.error) : t("ui.suggest.responses_hint");
+      renderResponses();
+    } catch (error) {
+      status.textContent = "";
+      Tk.showError(error);
+    } finally {
+      button.disabled = false;
+    }
   }
 
   async function loadResponses() {
@@ -1191,6 +1292,7 @@
     $("input-device").addEventListener("change", (e) => saveAudio({ input_device: e.target.value }).catch(Tk.showError));
     $("output-device").addEventListener("change", (e) => saveAudio({ output_device: e.target.value }).catch(Tk.showError));
     $("output-test").addEventListener("click", () => api("POST", "/api/audio/preview").catch(Tk.showError));
+    $("mic-check").addEventListener("click", micCheck);
     $("echo-enabled").addEventListener("change", (e) =>
       saveAudio({ echo_canceller: e.target.checked ? "speex" : "none" }).catch(Tk.showError));
     $("other-mode").addEventListener("change", (e) => saveAudio({ other_apps: { mode: e.target.value } }).catch(Tk.showError));
@@ -1224,6 +1326,8 @@
     $("cmd-type").addEventListener("change", (e) => showFor(e.target.value));
     $("cmd-cancel").addEventListener("click", () => $("command-dialog").close());
     $("cmd-check").addEventListener("click", () => checkRecord().catch(Tk.showError));
+    $("cmd-suggest").addEventListener("click", suggestPhrases);
+    $("response-suggest").addEventListener("click", suggestResponses);
     $("cmd-save").addEventListener("click", () => saveRecord().catch(Tk.showError));
     $("commands-restore").addEventListener("click", () => api("POST", "/api/commands/restore").then(loadCommands).catch(Tk.showError));
     $("test-text-go").addEventListener("click", () => testText().catch(Tk.showError));
