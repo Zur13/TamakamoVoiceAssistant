@@ -287,6 +287,8 @@
     "ui.audio.mic_check.too_quiet": "Speech was heard, but it is too quiet: speak closer to the microphone or raise its level in Windows.",
     "ui.audio.mic_check.too_loud": "Too loud: the sound is distorted. Lower the microphone level in Windows or speak further away.",
     "ui.audio.mic_check.timeout": "Nothing was heard in time; try again.",
+    "ui.audio.paused": "Listening is paused, so the microphone stays closed: no level, no check and no sound from any microphone until you resume.",
+    "ui.audio.resume": "Resume listening",
     "ui.audio.bluetooth": "This looks like a Bluetooth headset. While its microphone is in use, Windows switches it to the telephony profile and playback quality drops.",
     "ui.audio.shared_hint": "The microphone is shared with other apps. Messengers may use a different \"communications\" device set in Windows sound settings.",
     "ui.audio.test_sound": "Play a test sound",

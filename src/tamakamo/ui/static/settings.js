@@ -78,6 +78,7 @@
 
   function renderAudio(a) {
     lastAudio = a;
+    $("audio-paused").hidden = !a.paused;  // the microphone is closed: no level, no check, any device
     fillDevices($("input-device"), t("ui.audio.automatic"), a.input.devices, a.input.setting);
     $("input-current").textContent = t("ui.audio.in_use", { device: deviceText(a.input.current) });
     $("bluetooth-warning").hidden = !a.input.bluetooth;
@@ -1411,6 +1412,8 @@
     $("output-device").addEventListener("change", (e) => saveAudio({ output_device: e.target.value }).catch(Tk.showError));
     $("output-test").addEventListener("click", () => api("POST", "/api/audio/preview").catch(Tk.showError));
     $("mic-check").addEventListener("click", micCheck);
+    $("audio-resume").addEventListener("click", () =>
+      api("POST", "/api/listening", { paused: false }).then(loadAudio).catch(Tk.showError));
     $("echo-enabled").addEventListener("change", (e) =>
       saveAudio({ echo_canceller: e.target.checked ? "speex" : "none" }).catch(Tk.showError));
     $("other-mode").addEventListener("change", (e) => saveAudio({ other_apps: { mode: e.target.value } }).catch(Tk.showError));
@@ -1506,7 +1509,7 @@
       level: (m) => renderLevel(m.db),
       devices: () => { if (current === "audio") loadAudio().catch(Tk.showError); },
       component: (m) => { onComponent(m); if (wizardMode) refreshWizard().catch(Tk.showError); },
-      state: (m) => onCheckState(m),
+      state: (m) => { onCheckState(m); if (current === "audio" && lastAudio && lastAudio.paused !== m.paused) loadAudio().catch(Tk.showError); },
       request: (m) => onCheckRequest(m),
       language: async () => {
         await Tk.loadStrings();

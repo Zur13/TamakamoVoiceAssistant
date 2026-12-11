@@ -213,6 +213,10 @@ def test_audio_page_lists_devices_and_changes_settings(rig: Rig) -> None:
     assert body["output"]["devices"] == ["Speakers (USB)"] and body["input"]["capture_mode"] == "shared"
     assert body["echo"] == {"setting": "speex", "active": True, "failed": False, "delay_ms": 12.5}
     assert body["other_apps"] == {"mode": "duck", "duck_level": 0.2, "last_error": "COMError"}
+    assert body["paused"] is False
+    rig.input.paused = True  # the page says why there is no level and no sound from any microphone
+    assert rig.call("GET", "/api/audio")[1]["paused"] is True
+    rig.input.paused = False
     assert rig.call("PUT", "/api/audio", {"input_device": "Unknown mic"})[0] == 400  # only listed devices
     rig.input.device = lambda: __import__("tamakamo.contracts.common", fromlist=["DeviceStatus"]).DeviceStatus(  # type: ignore[method-assign]
         "Headset (WH Hands-Free AG Audio)", False)

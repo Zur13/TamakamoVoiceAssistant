@@ -262,3 +262,52 @@ def test_data_recogniser_sets_the_language_and_warms_up() -> None:
     assert recognizer.languages == frozenset({"en", "ru", "it"})
     cpu = FasterWhisperRecognizer(Path("m"), "cpu", model_factory=FakeWhisper)
     assert cpu._model.args[2] == "int8" and cpu._model.calls[-1][2] == 1
+
+
+class LateStream(FakeStream):
+    """Delivers its first block only after ``delay`` (a Bluetooth headset microphone), or never."""
+
+    def __init__(self, callback, delay: float | None) -> None:  # type: ignore[no-untyped-def]
+        super().__init__(callback)
+        self._delay = delay
+
+    def _run(self) -> None:
+        if self._delay is None or self._stop.wait(self._delay):
+            return
+        super()._run()
+
+
+def test_a_slow_first_block_is_waited_for() -> None:
+    """2026-12-11: during a Teams call the headset microphone needed more than 0.6 s for its first
+    block, and the watchdog reopened it every 1.6 s for as long as the call lasted."""
+    host = FakeHost()
+    opened: list[LateStream] = []
+    states: list[str] = []
+    source = WasapiSource(host, lambda: "auto", states.append,  # type: ignore[arg-type]
+                          stream_factory=lambda index: opened.append(LateStream(source._callback, 1.2)) or opened[-1])  # fmt: skip
+    source.open()
+    assert states == []  # not "ok" before audio arrives
+    assert read_for(source, 2.0) > 0
+    assert len(opened) == 1 and states == ["ok"]  # waited, not reopened
+    source.close()
+
+
+def test_a_microphone_that_stays_silent_backs_off(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from tamakamo.input import sources
+
+    monkeypatch.setattr(sources, "FIRST_BLOCK_S", 0.2, raising=False)
+    host = FakeHost()
+    opens: list[float] = []
+    states: list[str] = []
+
+    def factory(index: int) -> LateStream:
+        opens.append(time.monotonic())
+        return LateStream(source._callback, None)
+
+    source = WasapiSource(host, lambda: "auto", states.append, stream_factory=factory)  # type: ignore[arg-type]
+    source.open()
+    read_for(source, 3.0)
+    gaps = [b - a for a, b in zip(opens, opens[1:], strict=False)]
+    assert len(opens) >= 4 and gaps[2] > gaps[0] + 0.4  # 0.25, 0.5, 1 s after each silent try
+    assert "ok" not in states and states[0] == "busy"  # listed but silent: never shown as working
+    source.close()

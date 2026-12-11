@@ -158,7 +158,9 @@ class SettingsApi:
         current = self.api.devices()
         in_name = (current["input"] or {}).get("name") or ""
         echo = self.b.input.echo_status() if self.b.input is not None else None
+        paused = bool(getattr(self.b.input, "paused", False)) if self.b.input is not None else False
         return ApiResponse(body={
+            "paused": paused,  # the microphone stays closed while paused: no level, no check
             "input": {"setting": chosen("audio.input_device"), "devices": inputs, "current": current["input"],
                       "bluetooth": bool(BLUETOOTH_HINTS.search(in_name)), "capture_mode": "shared"},
             "output": {"setting": chosen("audio.output_device"), "devices": outputs, "current": current["output"]},

@@ -7,11 +7,16 @@
 - Shared mode only, never exclusive, 16 kHz with Windows' conversion; device ``auto`` (the Windows
   default, followed) or a full endpoint name, never PortAudio's default device (MME truncates names).
 - The PortAudio callback only copies the block into a queue.
-- Watchdog: no block for ``WATCHDOG_S`` outside a pause, or an inactive stream, is a break. The class
+- Watchdog: no block for ``WATCHDOG_S`` outside a pause, or an inactive stream, is a break; a newly
+  opened stream gets ``FIRST_BLOCK_S`` for its first block: a Bluetooth headset microphone first
+  switches the headset to its call profile, and the 0.6 s limit closed it before any audio came, over
+  and over (Bose earbuds chosen while Teams used another microphone, 2026-12-11). The class
   of a break comes from state: the device is not listed -> ``lost``; it is listed but cannot be opened
   -> ``busy`` (another app holds it exclusively: no sound, no response); blocks arrive but stay digital
   silence for ``NO_SIGNAL_S`` -> ``no_signal`` (permission revoked, muted).
-- Reopen after 0.25, 0.5, 1 and 2 s, then every 2 s; every reopen and every lost block grow ``breaks``.
+- Reopen after 0.25, 0.5, 1 and 2 s, then every 2 s; the delays start over only after a stream has
+  delivered audio, so a device that opens but stays silent backs off. The state turns ``ok`` with the
+  first block, not at the opening. Every reopen and every lost block grow ``breaks``.
 """
 
 import logging
@@ -34,6 +39,7 @@ log = logging.getLogger(__name__)
 BLOCK = 512  # 32 ms: the pipeline's evidence rules assume 32 ms blocks (section 6.5)
 QUEUE_SECONDS = 10
 WATCHDOG_S = 0.6
+FIRST_BLOCK_S = 5.0
 NO_SIGNAL_S = 3.0
 SILENCE_PEAK = 1e-5
 REOPEN_DELAYS = (0.25, 0.5, 1.0, 2.0)
@@ -69,6 +75,7 @@ class WasapiSource:
         self._captured = 0  # samples handed out by read()
         self._received = 0  # samples received by the callback
         self._last_block = time.monotonic()
+        self._got_block = False  # the open stream has delivered audio
         self._silent_since: float | None = None
         self._wanted_open = False
         self._reopen_attempt = 0
@@ -156,10 +163,9 @@ class WasapiSource:
         self.breaks += 1
         with self._counts:
             self._last_block = time.monotonic()
+            self._got_block = False
         self._silent_since = None
-        self._reopen_attempt = 0
-        self._set_state("ok")
-        return True
+        return True  # "ok" comes with the first block (_callback)
 
     def _make_stream(self, index: int) -> Any:
         sd = _sd()
@@ -178,8 +184,11 @@ class WasapiSource:
         with self._counts:  # not self._lock: abort() waits for this callback while holding that lock
             self._received += block.size
             self._last_block = time.monotonic()
+            first, self._got_block = not self._got_block, True
             if getattr(status, "input_overflow", False):
                 self.breaks += 1
+        if first and self.state != "ok":
+            self._set_state("ok")
         try:
             self._queue.put_nowait(block)
         except queue.Full:
@@ -217,12 +226,15 @@ class WasapiSource:
                     self._try_open()
                 return
             active = bool(getattr(self._stream, "active", True))
-            if not active or now - self._last_block > WATCHDOG_S:
-                log.info("microphone stream broke")
+            delivered = self._got_block
+            if not active or now - self._last_block > (WATCHDOG_S if delivered else FIRST_BLOCK_S):
+                log.info("microphone stream broke" if delivered else "microphone opened but sent no audio")
                 self.breaks += 1
                 self._close_stream()
                 listed = self._host.device_index("input", self._wanted_name()) is not None
                 self._set_state("busy" if listed else "lost")
+                if delivered:
+                    self._reopen_attempt = 0  # a working stream broke: reopen at once; a silent one backs off
                 self._schedule_reopen()
                 return
             if self._silent_since is not None and now - self._silent_since > NO_SIGNAL_S and self.state == "ok":
