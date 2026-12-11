@@ -12,7 +12,9 @@ times a second (section 6.12). Level messages are never logged; no audio ever re
 
 import json
 import logging
+import queue
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -24,6 +26,51 @@ from tamakamo.ui.websocket import WebSocket
 log = logging.getLogger(__name__)
 
 LEVEL_PERIOD_S = 0.1
+QUEUE_MAX = 200
+"""Messages waiting for one page; past this the page is disconnected (it reconnects and rereads)."""
+LEVEL_BACKLOG = 20
+"""A level reading is dropped while this many messages already wait for the page."""
+ALIVE_S = 15.0
+"""Every page gets ``{"type": "alive"}`` this often; a page that hears nothing for three periods
+reconnects and rereads (a connection can die without either side being told)."""
+
+
+class _Client:
+    """One open page with its own sender thread: a page that stops reading (a frozen background tab)
+    delays only itself, never the other pages (found live on 2026-12-11: the chat updated a minute late)."""
+
+    def __init__(self, ws: WebSocket) -> None:
+        self.ws = ws
+        self.level = False
+        self._queue: queue.Queue[str | None] = queue.Queue(QUEUE_MAX)
+        self._thread = threading.Thread(target=self._run, name="ui-send", daemon=True)
+        self._thread.start()
+
+    def offer(self, text: str, droppable: bool = False) -> None:
+        if self.ws.closed:
+            return
+        if droppable and self._queue.qsize() >= LEVEL_BACKLOG:
+            return  # a level reading is worthless late
+        try:
+            self._queue.put_nowait(text)
+        except queue.Full:
+            log.info("a page stopped reading; it is disconnected and rereads everything when it comes back")
+            self.ws.abort()
+
+    def stop(self) -> None:
+        try:
+            self._queue.put_nowait(None)
+        except queue.Full:
+            self.ws.abort()
+
+    def _run(self) -> None:
+        while True:
+            text = self._queue.get()
+            if text is None:
+                return
+            if not self.ws.send(text):
+                self.ws.abort()  # the reading side ends too, so the page reconnects
+                return
 
 
 class PageHub:
@@ -32,13 +79,14 @@ class PageHub:
         self._api = api
         self._level = level
         self._lock = threading.Lock()
-        self._clients: dict[WebSocket, bool] = {}  # socket -> wants the level
+        self._clients: dict[WebSocket, _Client] = {}
         self._devices: dict[str, Any] | None = None
         self._level_thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._subscription: Subscription | None = None
 
     def start(self) -> None:
+        threading.Thread(target=self._alive_loop, name="ui-alive", daemon=True).start()
         self._subscription = self._bus.subscribe("ui", {
             "app.state": self._on_state,
             "input.state": self._on_input,
@@ -66,21 +114,28 @@ class PageHub:
         if self._subscription is not None:
             self._subscription.close()
         with self._lock:
-            clients = list(self._clients)
+            clients = list(self._clients.values())
             self._clients.clear()
-        for ws in clients:
-            ws.close()
+        for client in clients:
+            client.stop()
+            client.ws.abort()
 
     # --- one page --------------------------------------------------------------------------------
 
     def serve(self, ws: WebSocket) -> None:
-        """Runs on the connection's thread until the page goes away."""
+        """Runs on the connection's thread until the page goes away; sending runs on the page's own
+        sender thread."""
+        client = _Client(ws)
         with self._lock:
-            self._clients[ws] = False
+            self._clients[ws] = client
+            count = len(self._clients)
+        started = time.monotonic()
+        browser = getattr(ws, "browser", "")
+        log.info("page connected%s (%d open)", f" ({browser})" if browser else "", count)
         try:
-            ws.send(json.dumps(self._state_message()))
-            ws.send(json.dumps({"type": "devices", **self._api.devices()}))
-            ws.send(json.dumps({"type": "tasks", "tasks": self._api.task_list()}))
+            client.offer(json.dumps(self._state_message()))
+            client.offer(json.dumps({"type": "devices", **self._api.devices()}))
+            client.offer(json.dumps({"type": "tasks", "tasks": self._api.task_list()}))
             while True:
                 text = ws.receive()
                 if text is None:
@@ -89,6 +144,9 @@ class PageHub:
         finally:
             with self._lock:
                 self._clients.pop(ws, None)
+                count = len(self._clients)
+            client.stop()
+            log.info("page disconnected after %.0f s (%d open)", time.monotonic() - started, count)
 
     def _on_message(self, ws: WebSocket, text: str) -> None:
         try:
@@ -98,7 +156,7 @@ class PageHub:
         if isinstance(message, dict) and message.get("type") == "level":
             with self._lock:
                 if ws in self._clients:
-                    self._clients[ws] = bool(message.get("on"))
+                    self._clients[ws].level = bool(message.get("on"))
             self._ensure_level_thread()
 
     # --- events ----------------------------------------------------------------------------------
@@ -136,11 +194,16 @@ class PageHub:
         self._broadcast({"type": "devices", **devices})
 
     def _broadcast(self, message: dict[str, Any], only_level: bool = False) -> None:
+        """Never blocks: each page has its own queue and sender thread."""
         text = json.dumps(message, ensure_ascii=False)
         with self._lock:
-            clients = [ws for ws, level in self._clients.items() if level or not only_level]
-        for ws in clients:
-            ws.send(text)
+            clients = [c for c in self._clients.values() if c.level or not only_level]
+        for client in clients:
+            client.offer(text, droppable=only_level)
+
+    def _alive_loop(self) -> None:
+        while not self._stop.wait(ALIVE_S):
+            self._broadcast({"type": "alive"})
 
     # --- input level (section 6.12) --------------------------------------------------------------
 
@@ -148,7 +211,7 @@ class PageHub:
         if self._level is None:
             return
         with self._lock:
-            wanted = any(self._clients.values())
+            wanted = any(c.level for c in self._clients.values())
             running = self._level_thread is not None and self._level_thread.is_alive()
             if not wanted or running:
                 return
@@ -159,7 +222,7 @@ class PageHub:
         assert self._level is not None
         while not self._stop.wait(LEVEL_PERIOD_S):
             with self._lock:
-                if not any(self._clients.values()):
+                if not any(c.level for c in self._clients.values()):
                     self._level_thread = None
                     return
             try:

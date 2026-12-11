@@ -128,7 +128,8 @@
         Tk.showError({ code: "clipboard" });
       }
     });
-    const remove = (part) => api("DELETE", "/api/history/" + encodeURIComponent(entry.id) + "?part=" + part).catch(Tk.showError);
+    const remove = (part) => api("DELETE", "/api/history/" + encodeURIComponent(entry.id) + "?part=" + part)
+      .then((result) => result && loadHistory()).catch(Tk.showError);  // not only via the live message
     const meta = [time(entry.t, true), entry.title, entry.source === "text" ? t("ui.history.typed") : null].filter(Boolean).join(" · ");
     const requestText = entry.data || entry.phrase || "";
     const answer = answerText(entry);
@@ -281,8 +282,10 @@
       api("POST", "/api/listening", { paused: !view.paused }).then((r) => { view.paused = r.paused; renderStatus(); }).catch(Tk.showError));
     $("stop").addEventListener("click", () => api("POST", "/api/cancel").catch(Tk.showError));
     $("older").addEventListener("click", () => loadOlder().catch(Tk.showError));
-    $("new-dialog").addEventListener("click", () => api("POST", "/api/history/new_dialog").catch(Tk.showError));
-    $("clear").addEventListener("click", () => api("POST", "/api/history/clear").catch(Tk.showError));
+    $("new-dialog").addEventListener("click", () =>
+      api("POST", "/api/history/new_dialog").then((result) => result && loadHistory()).catch(Tk.showError));
+    $("clear").addEventListener("click", () =>
+      api("POST", "/api/history/clear").then((result) => result && onHistory({ change: "cleared" })).catch(Tk.showError));
     $("export").addEventListener("click", () => exportSelected().catch(Tk.showError));
     $("search-form").addEventListener("submit", (event) => {
       event.preventDefault();

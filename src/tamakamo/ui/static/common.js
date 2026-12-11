@@ -94,20 +94,29 @@ const Tk = (() => {
   }
 
   // Live connection with automatic reconnection; the page rereads its state after every reconnect.
+  // The server sends "alive" every 15 s: a connection silent for 45 s is dead even if the browser still
+  // calls it open, so the page reconnects (and rereads) instead of showing stale data.
+  const SILENT_MS = 45000;
   function connect(handlers) {
     let socket = null;
     let delay = 500;
     let wanted = {};
+    let lastHeard = Date.now();
     const banner = document.getElementById("connection");
+    setInterval(() => {
+      if (socket && socket.readyState === WebSocket.OPEN && Date.now() - lastHeard > SILENT_MS) socket.close();
+    }, 5000);
     const open = () => {
       socket = new WebSocket("ws://" + location.host + "/ws", ["tamakamo", "token." + token]);
       socket.onopen = () => {
         delay = 500;
+        lastHeard = Date.now();
         banner.hidden = true;
         for (const message of Object.values(wanted)) socket.send(JSON.stringify(message));
         if (handlers.open) handlers.open();
       };
       socket.onmessage = (event) => {
+        lastHeard = Date.now();
         const message = JSON.parse(event.data);
         const handler = handlers[message.type];
         if (handler) handler(message);

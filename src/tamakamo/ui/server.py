@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
-from tamakamo.ui.websocket import WebSocket, accept_key, valid_key
+from tamakamo.ui.websocket import WebSocket, accept_key, limit_send_time, valid_key
 
 log = logging.getLogger(__name__)
 
@@ -342,12 +342,22 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.flush()
         self.connection.settimeout(None)  # the page may stay open for days
+        limit_send_time(self.connection)  # but a page that stops reading cannot hold a write
         self.close_connection = True
-        ws = WebSocket(self.rfile, self.wfile)
+        ws = WebSocket(self.rfile, self.wfile, sock=self.connection)
+        ws.browser = _browser(headers.get("User-Agent") or "")  # the family only, for the log
         try:
             self.ui._serve_socket(ws)
         finally:
             ws.close()
+
+
+def _browser(agent: str) -> str:
+    """The browser family of a User-Agent, for the log; nothing else of the header is kept."""
+    for name in ("Firefox", "Edg", "OPR", "Chrome", "Safari"):
+        if name in agent:
+            return {"Edg": "Edge", "OPR": "Opera"}.get(name, name)
+    return "other"
 
 
 _BAD_BODY = object()

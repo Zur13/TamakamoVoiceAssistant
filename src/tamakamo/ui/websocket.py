@@ -9,6 +9,7 @@ Sending is thread-safe; receiving belongs to the connection's own thread.
 
 import base64
 import hashlib
+import socket
 import struct
 import threading
 from typing import BinaryIO
@@ -34,13 +35,39 @@ class ConnectionClosed(Exception):
     pass
 
 
+SEND_TIMEOUT_S = 5.0
+"""A write to a page that stopped reading (a frozen background tab) fails after this long."""
+
+
+def limit_send_time(sock: socket.socket, seconds: float = SEND_TIMEOUT_S) -> None:
+    """A send timeout that leaves receiving unlimited (a page may stay open for days without sending)."""
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDTIMEO, int(seconds * 1000))  # Windows: a DWORD of ms
+    except OSError:
+        pass
+
+
 class WebSocket:
-    def __init__(self, rfile: BinaryIO, wfile: BinaryIO, max_message: int = 64 * 1024) -> None:
+    def __init__(self, rfile: BinaryIO, wfile: BinaryIO, max_message: int = 64 * 1024,
+                 sock: socket.socket | None = None) -> None:  # fmt: skip
         self._rfile = rfile
         self._wfile = wfile
         self._max = max_message
+        self._sock = sock
         self._send_lock = threading.Lock()
         self.closed = False
+        self.browser = ""
+        """The page's browser family, for the log."""
+
+    def abort(self) -> None:
+        """End the connection at once, without the send lock: a blocked write fails, and the reading
+        thread gets the end of the stream."""
+        self.closed = True
+        if self._sock is not None:
+            try:
+                self._sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
 
     # --- receiving (the connection's thread) -----------------------------------------------------
 
@@ -118,9 +145,14 @@ class WebSocket:
         return self._send_frame(OP_TEXT, text.encode("utf-8"))
 
     def close(self, code: int = CLOSE_NORMAL) -> None:
-        if not self.closed:
+        if self.closed:
+            return
+        if self._send_lock.acquire(timeout=1.0):
+            self._send_lock.release()
             self._send_frame(OP_CLOSE, struct.pack("!H", code))
             self.closed = True
+        else:  # a write is stuck on a page that stopped reading
+            self.abort()
 
     def _send_frame(self, opcode: int, payload: bytes) -> bool:
         n = len(payload)

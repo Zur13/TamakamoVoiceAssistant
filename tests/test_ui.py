@@ -551,3 +551,146 @@ def test_page_element_ids_are_unique() -> None:
         assert sorted({i for i in ids if ids.count(i) > 1}) == [], page
         used = set(re.findall(r'\$\("([a-z0-9-]+)"\)', (static / script).read_text(encoding="utf-8")))
         assert sorted(used - set(ids)) == [], f"{script} looks for elements {page} does not have"
+
+
+# --- a page that stops reading (2026-12-11: the chat updated a minute late) -------------------------------
+
+
+class PageWs:
+    """A page's socket for ``PageHub.serve``: ``stuck`` sends block like a frozen background tab."""
+
+    def __init__(self, stuck: bool = False) -> None:
+        self.closed = False
+        self.aborted = False
+        self.sent: list[dict[str, Any]] = []
+        self._stuck = threading.Event()
+        if not stuck:
+            self._stuck.set()
+        self._incoming: list[str | None] = []
+        self._wake = threading.Condition()
+
+    def send(self, text: str) -> bool:
+        self._stuck.wait(30)
+        if self.closed:
+            return False
+        self.sent.append(json.loads(text))
+        return True
+
+    def receive(self) -> str | None:
+        with self._wake:
+            self._wake.wait_for(lambda: self._incoming, 30)
+            return self._incoming.pop(0) if self._incoming else None
+
+    def push(self, text: str | None) -> None:
+        with self._wake:
+            self._incoming.append(text)
+            self._wake.notify_all()
+
+    def abort(self) -> None:
+        self.aborted = self.closed = True
+        self._stuck.set()
+        self.push(None)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def serve(hub: PageHub, ws: PageWs) -> threading.Thread:
+    thread = threading.Thread(target=hub.serve, args=(ws,), daemon=True)
+    thread.start()
+    return thread
+
+
+def test_a_page_that_stops_reading_delays_no_other_page(rig: Rig, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from tamakamo.ui import hub as hub_module
+
+    monkeypatch.setattr(hub_module, "QUEUE_MAX", 20, raising=False)
+    hub = PageHub(rig.bus, rig.api, level=lambda: -30.0)
+    stuck, live = PageWs(stuck=True), PageWs()
+    threads = [serve(hub, stuck), serve(hub, live)]
+    stuck.push(json.dumps({"type": "level", "on": True}))  # it also wants the level, at 10 a second
+    end = time.monotonic() + 5
+    while time.monotonic() < end and len(hub._clients) < 2:
+        time.sleep(0.01)
+    started = time.monotonic()
+    hub._broadcast({"type": "history", "change": "added", "entry_id": "e1"})
+    while time.monotonic() - started < 2 and not any(m.get("entry_id") == "e1" for m in live.sent):
+        time.sleep(0.01)
+    assert any(m.get("entry_id") == "e1" for m in live.sent) and time.monotonic() - started < 1  # at once
+    time.sleep(1.0)  # level readings pile up for the stuck page: dropped, never a reason to disconnect it
+    assert not stuck.aborted
+    for i in range(30):  # real updates overflow its queue: it is disconnected and will reconnect
+        hub._broadcast({"type": "history", "change": "updated", "entry_id": f"u{i}"})
+        time.sleep(0.01)
+    assert stuck.aborted and not live.aborted
+    end = time.monotonic() + 2
+    while time.monotonic() < end and not any(m.get("entry_id") == "u29" for m in live.sent):
+        time.sleep(0.01)
+    assert [m["entry_id"] for m in live.sent if m.get("type") == "history"] == ["e1"] + [f"u{i}" for i in range(30)]
+    live.push(None)
+    for thread in threads:
+        thread.join(5)
+    assert not any(thread.is_alive() for thread in threads) and hub._clients == {}
+    hub.close()
+
+
+def test_a_write_to_a_page_that_stopped_reading_gives_up() -> None:
+    """A frozen page cannot hold a write: it fails after the send time limit; ``abort`` then closes the
+    connection towards the page, which reconnects, and its reading thread ends when the page closes."""
+    from tamakamo.ui.websocket import limit_send_time
+
+    server, peer = socket.socketpair()
+    try:
+        limit_send_time(server, 0.5)
+        ws = WebSocket(server.makefile("rb"), server.makefile("wb"), sock=server)
+        started = time.monotonic()
+        while ws.send("x" * 60_000) and time.monotonic() - started < 20:
+            pass  # the peer never reads: the buffers fill, then the write times out
+        assert ws.closed and time.monotonic() - started < 20
+    finally:
+        peer.close()
+        server.close()
+    server, peer = socket.socketpair()
+    try:
+        ws = WebSocket(server.makefile("rb"), server.makefile("wb"), sock=server)
+        reader = threading.Thread(target=ws.receive, daemon=True)
+        reader.start()
+        ws.abort()
+        peer.settimeout(5)
+        assert peer.recv(10) == b""  # the page sees the connection end
+        peer.close()  # and closes its side, as a browser does before reconnecting
+        reader.join(5)
+        assert not reader.is_alive()
+    finally:
+        server.close()
+
+
+def test_pages_get_a_heartbeat_and_connections_are_logged(rig: Rig, monkeypatch, caplog) -> None:  # type: ignore[no-untyped-def]
+    """A page that hears nothing for three heartbeats reconnects and rereads (common.js): a connection
+    can die without either side being told. Connections are logged with the browser family only."""
+    import logging
+
+    from tamakamo.ui import hub as hub_module
+    from tamakamo.ui.server import _browser
+
+    monkeypatch.setattr(hub_module, "ALIVE_S", 0.05)
+    hub = PageHub(rig.bus, rig.api)
+    with caplog.at_level(logging.INFO, logger="tamakamo.ui.hub"):
+        hub.start()
+        page = PageWs()
+        page.browser = "Firefox"  # type: ignore[attr-defined]
+        thread = serve(hub, page)
+        end = time.monotonic() + 5
+        while time.monotonic() < end and not any(m.get("type") == "alive" for m in page.sent):
+            time.sleep(0.01)
+        assert any(m.get("type") == "alive" for m in page.sent)
+        page.push(None)
+        thread.join(5)
+        hub.close()
+    messages = [r.getMessage() for r in caplog.records]
+    assert "page connected (Firefox) (1 open)" in messages
+    assert any(m.startswith("page disconnected after") and m.endswith("(0 open)") for m in messages)
+    assert _browser("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0") == "Firefox"
+    assert _browser("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36 Edg/131.0") == "Edge"
+    assert _browser("Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Chrome/131.0 Safari/537.36") == "Chrome"
+    assert _browser("curl/8.0") == "other"
