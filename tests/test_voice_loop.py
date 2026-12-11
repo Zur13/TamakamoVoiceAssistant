@@ -281,6 +281,7 @@ def script_loop(tmp_path: Path, recording_bus) -> Loop:  # type: ignore[no-untyp
         script_command("play_music", "music", run="background", if_running="restart"),
         script_command("play_music_once", "music", run="background"),
         script_command("slow_fail", "fail"),
+        script_command("fail_later", "fail", run="background"),
     ]
     lp = make_loop(tmp_path, recording_bus, extra_commands=commands, scripts=scripts)
     yield lp
@@ -309,6 +310,18 @@ def test_background_task_survives_a_new_command_and_stop(script_loop: Loop) -> N
     script_loop.dispatcher.stop_task(task)
     script_loop.wait(lambda: any(e.task_id == task and e.state == "interrupted" for e in script_loop.events("task.state")), 15)
     assert script_loop.entry(task).status == "interrupted"
+
+
+def test_a_background_task_that_fails_later_reports_it_afterwards(script_loop: Loop) -> None:
+    """AC-20: the request ends at the start; the later non-zero exit is a deferred script_failed and
+    history keeps the task's end status."""
+    task = script_loop.intake("fail_later")
+    script_loop.wait(lambda: script_loop.finished(task))
+    assert script_loop.entry_or_none(task) is None or script_loop.entry(task).status != "error"  # still running
+    script_loop.wait(lambda: any(e.task_id == task and e.state == "error" for e in script_loop.events("task.state")), 30)
+    assert [e.code for e in script_loop.events("task.state") if e.task_id == task and e.state == "error"] == ["script_failed"]
+    script_loop.wait(lambda: any(e.request_id == task and e.standard == "script_failed" for e in script_loop.events("result.say")), 15)
+    script_loop.wait(lambda: script_loop.entry(task).status == "error")
 
 
 def test_if_running_refuse_and_restart(script_loop: Loop) -> None:
@@ -353,3 +366,34 @@ def test_exit_ends_background_tasks(script_loop: Loop) -> None:
     script_loop.manual_stop("exit")
     script_loop.wait(lambda: any(e.task_id == task and e.state == "interrupted" for e in script_loop.events("task.state")), 15)
     assert not any(e.standard == "stopped" for e in script_loop.events("result.say"))
+
+
+# --- responses and cues (AC-14, RSP-1, RUN-3) ------------------------------------------------------------
+
+
+def test_responses_use_the_primary_output_language_and_a_cue_without_a_voice(loop: Loop) -> None:
+    loop.sink._primary = lambda: "de"  # type: ignore[method-assign]
+    loop.sink._voice_for = lambda language: {"de": "voice-de", "en": "voice-en"}.get(language)  # type: ignore[method-assign]
+    loop.intake(None)
+    loop.wait(lambda: loop.player.texts() == ["Befehl nicht erkannt"])  # the shipped German text (stage 4)
+    cues = loop.player.cues()
+    loop.sink._voice_for = lambda language: None  # type: ignore[method-assign]
+    loop.intake(None)
+    loop.wait(lambda: loop.player.cues() >= cues + 2)  # the listening cue, then the response as a cue
+    assert loop.player.texts() == ["Befehl nicht erkannt"]
+
+
+def test_the_listening_cue_sounds_in_silence_only_and_intake_closed_on_both(loop: Loop) -> None:
+    names: list[str] = []
+    queue = loop.sink._queue_cue
+    loop.sink._queue_cue = lambda setting, name: (names.append(name), queue(setting, name))[1]  # type: ignore[method-assign]
+    quiet = loop.intake("echo", "in silence")
+    loop.wait(lambda: loop.finished(quiet))
+    assert names == ["listening", "intake_closed"]
+    loop.llm.answers.append(LONG)
+    loop.intake("question", "long one")
+    loop.wait(lambda: loop.speaking("Second sentence"))
+    names.clear()
+    barge = loop.intake("echo", "barge in")
+    loop.wait(lambda: loop.finished(barge))
+    assert names == ["intake_closed"]  # no listening cue over the app's own speech (RUN-3)

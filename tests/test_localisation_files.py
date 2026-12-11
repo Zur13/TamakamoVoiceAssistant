@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from tamakamo.commands.phrase_rules import check_phrases
 from tamakamo.contracts.common import ResponseCode
 from tamakamo.core.files import load_yaml_file
 from tamakamo.core.locale import Locales
@@ -16,7 +17,7 @@ from tamakamo.core.template import Template
 
 ROOT = Path(__file__).resolve().parents[1]
 INTERFACE_LANGUAGES = ("en", "ru")
-SET_LANGUAGES = ("en", "ru")  # de, it, es, fr follow at stage 4
+SET_LANGUAGES = ("en", "ru", "de", "it", "es", "fr")  # the v1 catalog command languages (D7)
 BUILTIN_IDS = {"echo", "question", "repeat", "explain", "stop"}
 
 
@@ -81,6 +82,34 @@ def test_builtin_sets_follow_the_rules(language: str) -> None:
         Template(template, allowed=names)
     for forms in translate["languages"].values():
         assert set(forms) == set(translate["forms"])
+
+
+@pytest.mark.parametrize("language", SET_LANGUAGES)
+def test_builtin_phrases_pass_the_phrase_rules_among_themselves(language: str) -> None:
+    """CMD-3 over the shipped set: no duplicate, prefix or reserved word between the built-in commands;
+    the translate templates of every language pair pass too."""
+    data = load_yaml_file(ROOT / "builtin" / f"{language}.yaml").data
+    commands = {cid: list(c["phrases"]) for cid, c in data["commands"].items()}
+    reserved = data["commands"]["stop"]["reserved"]
+    for cid, phrases in commands.items():
+        others = {k: v for k, v in commands.items() if k != cid}
+        errors = [f for f in check_phrases(cid, phrases, others, reserved=reserved if cid != "stop" else []) if f.level == "error"]
+        assert not errors, (language, cid, errors)
+    translate = data["translate"]
+    for code, forms in translate["languages"].items():
+        for prefix in ("from", "to"):
+            for template in translate[prefix]:
+                text = template
+                for form, word in forms.items():
+                    text = text.replace("{" + prefix + "_" + form + "}", word)
+                errors = [f for f in check_phrases("translate", [text], commands, reserved=reserved) if f.level == "error"]
+                assert not errors, (language, code, text, errors)
+
+
+def test_every_set_names_the_six_languages() -> None:
+    for language in SET_LANGUAGES:
+        data = load_yaml_file(ROOT / "builtin" / f"{language}.yaml").data
+        assert set(data["translate"]["languages"]) == set(SET_LANGUAGES), language
 
 
 def phrase_words_of(command: dict) -> set[str]:

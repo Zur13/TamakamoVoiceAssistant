@@ -25,7 +25,11 @@ from tamakamo.components.manager import ComponentManager
 HF = "https://huggingface.co"
 WHISPER_REPO, WHISPER_REV = "Systran/faster-whisper-small", "536b0662742c02347bc0e980a01041f333bce120"
 PIPER_REPO, PIPER_REV = "rhasspy/piper-voices", "b9110752e0ab85cfcf6fc4606b9a08df4c5c1c25"
-VOSK_EN = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
+VOSK = "https://alphacephei.com/vosk/models/"
+VOSK_EN = VOSK + "vosk-model-small-en-us-0.15.zip"
+VOSK_SMALL = [("de", "de-DE", "vosk-model-small-de-0.15"), ("it", "it-IT", "vosk-model-small-it-0.22"),
+              ("es", "es-ES", "vosk-model-small-es-0.42"), ("fr", "fr-FR", "vosk-model-small-fr-0.22")]
+"""The other v1 command languages (D7): their vocabularies are what V7 checks the shipped phrases against."""
 
 COMPONENTS = [
     {
@@ -41,6 +45,15 @@ COMPONENTS = [
         "license": {"class": "attribution", "spdx": "Apache-2.0", "source": "Vosk models page"},
         "grammar": {"supported": True, "check": "live"},
     },
+    *[
+        {
+            "id": name.replace("vosk-model-", "vosk-"), "kind": "command_recognizer", "engine": "vosk", "languages": [tag],
+            "url": VOSK + name + ".zip", "archive": "zip",
+            "license": {"class": "attribution", "spdx": "Apache-2.0", "source": "Vosk models page"},
+            "grammar": {"supported": True, "check": "live"},
+        }
+        for _, tag, name in VOSK_SMALL
+    ],
     {
         "id": "piper-ru_ru-denis-medium", "kind": "voice", "engine": "piper", "languages": ["ru-RU"],
         "revision": PIPER_REV,

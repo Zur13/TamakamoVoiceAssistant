@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: 2026 Tamakamo Voice Assistant contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Built-in command set for command language French (architecture 4.6; requirements section 7).
+# Phrases pass the vocabulary check against the catalog command model (V7) before release.
+version: 1
+language: fr
+commands:
+  echo:     {phrases: ["écho", "test du micro"]}
+  question: {phrases: ["question", "une question"]}
+  repeat:   {phrases: ["répète", "encore une fois"]}
+  explain:  {phrases: ["explique mieux", "plus de détails", "développe"]}
+  stop:     {phrases: ["stop", "arrête", "annule"], reserved: ["stop", "arrête", "arrêtez", "annule"]}
+# CMD-24: frequent words of the language; none of them is a word of a built-in phrase or a template.
+trap_words: [
+  "le", "les", "un", "et", "à", "il", "ne", "je", "son", "que", "se", "qui", "ce", "dans", "elle", "au",
+  "pour", "pas", "vous", "par", "sur", "faire", "mais", "on", "avec", "tout", "y", "aller", "voir", "bien",
+  "où", "sans", "tu", "ou", "leur", "si", "deux", "moi", "te", "quand", "grand", "notre", "là", "jour",
+  "prendre", "même", "votre", "rien", "petit", "aussi", "dire", "oui", "non", "merci", "alors", "voilà",
+  "bon", "très", "ça", "ici", "maintenant", "toujours", "est", "sont", "avoir", "être", "temps", "chose",
+  "peut", "fait", "va"
+]
+prompts:
+  explain: "The user said \"explain more\" about the previous answer and added no request. Decide what the user wants; usually it is a more detailed explanation of that answer. Reply in {answer_language}."
+  explain_with_data: "The user said \"explain more\" about the previous answer and added a request: \"{data}\". Decide what the user wants, for example a more detailed explanation or an answer to a follow-up question about that answer. Reply in {answer_language}."
+# Translate wizard (CMD-6, LNG-8).
+# Forms: name — after «en» («anglais»), fem — after «depuis la langue» («anglaise»).
+translate:
+  forms: [name, fem]
+  from: ["traduis depuis la langue {from_fem}"]
+  to: ["traduis en {to_name}"]
+  languages:
+    en: {name: "anglais", fem: "anglaise"}
+    ru: {name: "russe", fem: "russe"}
+    de: {name: "allemand", fem: "allemande"}
+    it: {name: "italien", fem: "italienne"}
+    es: {name: "espagnol", fem: "espagnole"}
+    fr: {name: "français", fem: "française"}

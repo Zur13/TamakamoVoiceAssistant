@@ -12,11 +12,17 @@ from tamakamo.llm import LlmService
 from voice_loop import Loop, make_loop
 
 
+TRANSLATE = {"id": "translate_en_ru", "title": "Translate", "phrases": {"en": ["translate into russian"]},
+             "data": {"language": "en", "mode": "required"},
+             "action": {"type": "llm.translate", "params": {"from": "en", "to": "ru", "explain": True}},
+             "output": {"language": "ru", "script_voices": {"latin": "en"}}}  # fmt: skip
+
+
 @pytest.fixture
 def setup(tmp_path: Path, recording_bus):  # type: ignore[no-untyped-def]
     provider = FakeLlmProvider()
     service = LlmService(provider, "test-model", 8192, bus=recording_bus.bus)
-    loop = make_loop(tmp_path, recording_bus, llm_service=service)
+    loop = make_loop(tmp_path, recording_bus, llm_service=service, extra_commands=[TRANSLATE])
     yield loop, provider
     loop.close()
     service.close()
@@ -55,3 +61,22 @@ def test_every_request_holds_the_environment_part(setup) -> None:  # type: ignor
         assert environment in record.system
     assert "User's request: Echo: Grazie mille" in provider.requests[0].input
     assert "Assistant's answer: Grazie mille" in provider.requests[0].input
+
+
+def test_translation_with_explanation_uses_two_voices_and_no_tags(setup) -> None:  # type: ignore[no-untyped-def]
+    """AC-16, LNG-7: the translation and the explanation of the original's words in their own voices."""
+    loop, provider = setup
+    voices: list[str] = []
+    synthesize = loop.synth.synthesize
+    loop.synth.synthesize = lambda text, voice: (voices.append(voice), synthesize(text, voice))[1]  # type: ignore[method-assign]
+    provider.say("<ru>Доброе утро.</ru> <ru>Слово</ru> <en>morning</en> <ru>значит «утро».</ru>")
+    rid = loop.intake("translate_en_ru", "good morning")
+    loop.wait(lambda: loop.finished(rid))
+    assert {"voice-ru", "voice-en"} <= set(voices)
+    says = [(e.text, e.language) for e in loop.events("result.say") if e.request_id == rid and e.text]
+    assert ("morning", "en") in [(t.strip(), lang) for t, lang in says]
+    assert "<" not in "".join(t for t, _ in says) and "<" not in "".join(loop.player.texts(complete_only=False))
+    entry = loop.entry(rid)
+    assert entry.status == "done" and {s.language for s in entry.answer.segments} == {"ru", "en"}
+    assert "<" not in "".join(s.text for s in entry.answer.segments)  # history keeps segment languages, no tags
+

@@ -233,3 +233,32 @@ def test_ac3_a_registered_script_gets_the_data_literally_and_a_hung_one_is_ended
     assert ask(running, note, "again")["status"] == "done" and out.read_text(encoding="utf-8") == "again"
     running.confirmed("DELETE", "/api/scripts/write_note")
     assert readiness(running, note) == "no_script"
+
+
+# --- AC-10: command language Russian -> German ------------------------------------------------------------
+
+
+def test_ac10_built_ins_take_the_shipped_german_phrases_and_own_commands_wait_for_theirs(running: Running) -> None:
+    app = running.app
+    assert app.settings.update({"languages.command": "ru"}) == []
+    wait_for(lambda: "ru" in app.commands_file.current.get("echo").phrases)
+    own = {"title": "Weather", "phrases": {"ru": ["погода"]}, "data": {"mode": "required", "language": "@primary"},
+           "action": {"type": "core.echo", "params": {}}}  # fmt: skip
+    assert running.call("POST", "/api/commands/save", {"record": own, "original_id": None})[1]["ok"]
+    assert app.settings.update({"languages.command": "de"}) == []
+    wait_for(lambda: "de" in app.commands_file.current.get("echo").phrases)
+    current = app.commands_file.current
+    assert current.get("echo").phrases["de"] == ("echo", "mikrofon test")
+    assert current.get("stop").phrases["de"] == ("stopp", "halt", "abbrechen")
+    assert current.get("echo").phrases["ru"]  # the Russian phrases stay for a switch back
+    listing = running.get("/api/commands")
+    assert listing["language"] == "de" and listing["builtin_set"] is True
+    ready = {c["record"]["id"]: c["ready"] for c in listing["commands"]}
+    assert ready["weather"] == "no_phrases"  # not ready until German phrases are added (CMD-7)
+    own_record = next(c["record"] for c in listing["commands"] if c["record"]["id"] == "weather")
+    own_record["phrases"]["de"] = ["wetter"]
+    assert running.call("POST", "/api/commands/save", {"record": own_record, "original_id": "weather"})[1]["ok"]
+    ready = {c["record"]["id"]: c["ready"] for c in running.get("/api/commands")["commands"]}
+    assert ready["weather"] != "no_phrases"
+    drafts = running.call("POST", "/api/commands/translate/drafts", {"from": "it", "to": "de", "reverse": True, "explain": False})[1]["drafts"]
+    assert [d["record"]["phrases"]["de"] for d in drafts] == [["übersetze aus dem italienischen"], ["übersetze ins italienische"]]

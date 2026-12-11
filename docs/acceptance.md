@@ -33,3 +33,20 @@ Test runs that need models or devices are switched on by environment variables:
 Still to try live from the first live session (2026-12-10): wake sample recording and the control check,
 the command voice test, and the fixes made after it (wizard layout, Russian command language, the spoken
 check examples, the autostart checkbox, Question as the default request type, the pause in the tray).
+
+## Stage 4: scripts and languages
+
+| Scenario | Automated | Live run |
+|---|---|---|
+| AC-3 Script with data | `test_acceptance.py::test_ac3_…` over the real modules and process runner: registration in two steps, data with quotes, `&`, `;`, `$( )` and `%PATH%` arrives literally on standard input, a hung script ends at its time limit with `script_timeout`, an edited file waits for a new confirmation, a removed script makes its command not ready; `test_scripts_page.py`: validation, interpreters, checksums, confirmations bound to the file shown | Register a script on the Commands page, make a command for it, say it with data |
+| AC-4 Built-in commands | `test_voice_loop.py`: echo, question, repeat during and after an answer, "explain more" during an echo and standalone with data, stop at every stage, manual Stop, replacement, silence resuming, a muted script ending on stop | By voice with LM Studio on and off; manual Stop with loud speakers |
+| AC-10 Command language Russian → German | `test_acceptance.py::test_ac10_…`: the shipped German phrases, own commands not ready until German phrases are added, German translate templates | Needs the German command model: switch the command language and say the built-in commands in German |
+| AC-14 Responses and cues | `test_voice_loop.py`: standard responses (not recognised, no data, LLM errors) in the primary output language, a cue without a voice, the listening cue only in silence, the intake-closed cue after silence and on barge-in; `test_ui_content.py`: a chosen cue sound plays at once | Hear the cues and responses; change a cue sound on the Responses and cues page |
+| AC-16 Translation with explanation | `test_voice_loop_llm.py::test_translation_with_explanation_…`: two voices, no tags in output or history | With LM Studio: "translate into russian" with explanation |
+| AC-20 Background script | `test_voice_loop.py`: the request ends at the start, a new command and stop leave it running, a deferred `script_failed`, exit ends it; `test_ui.py`: running tasks and their Stop button | A script that plays music: the main screen lists it, its Stop ends it, the exit confirmation names it |
+| AC-21 Already running | `test_voice_loop.py::test_if_running_refuse_and_restart` | Start the same script command twice with each setting |
+| V7 Vocabulary, six languages | `test_vocabulary.py` | en and ru passed on 2026-12-11. de, it, es and fr need their Vosk models: `tools/dev_models.py` now lists them (about 170 MB from alphacephei.com) |
+
+The built-in sets for German, Italian, Spanish and French (`builtin/*.yaml`) and their standard responses
+(`responses/*.yaml`) pass the structure and phrase-rule tests; their words have not yet been checked
+against the models' vocabularies (V7), so a phrase may still need a different word.

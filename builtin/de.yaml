@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 Tamakamo Voice Assistant contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Built-in command set for command language German (architecture 4.6; requirements section 7).
+# Phrases pass the vocabulary check against the catalog command model (V7) before release.
+# Nouns are written in lower case, as the Vosk vocabulary spells them.
+version: 1
+language: de
+commands:
+  echo:     {phrases: ["echo", "mikrofon test"]}
+  question: {phrases: ["frage", "eine frage"]}
+  repeat:   {phrases: ["wiederhole", "noch einmal"]}
+  explain:  {phrases: ["erkläre mehr", "erkläre genauer", "mehr details"]}
+  stop:     {phrases: ["stopp", "halt", "abbrechen"], reserved: ["stopp", "halt", "abbrechen"]}
+# CMD-24: frequent words of the language; none of them is a word of a built-in phrase or a template.
+trap_words: [
+  "der", "die", "und", "in", "den", "von", "zu", "das", "mit", "sich", "des", "auf", "für", "ist", "im",
+  "nicht", "ein", "als", "auch", "es", "an", "werden", "er", "hat", "dass", "sie", "nach", "wird", "bei",
+  "einer", "um", "am", "sind", "wie", "einem", "über", "einen", "so", "zum", "war", "haben", "nur", "oder",
+  "aber", "vor", "zur", "bis", "durch", "man", "sein", "ja", "nein", "gut", "hier", "jetzt", "dann", "schon",
+  "wenn", "was", "wer", "wo", "warum", "ich", "du", "wir", "ihr", "mir", "dich", "kann", "muss", "will",
+  "heute", "gerne", "danke", "bitte", "also", "doch", "mal", "viel", "sehr", "immer", "alles", "nichts",
+  "etwas"
+]
+prompts:
+  explain: "The user said \"explain more\" about the previous answer and added no request. Decide what the user wants; usually it is a more detailed explanation of that answer. Reply in {answer_language}."
+  explain_with_data: "The user said \"explain more\" about the previous answer and added a request: \"{data}\". Decide what the user wants, for example a more detailed explanation or an answer to a follow-up question about that answer. Reply in {answer_language}."
+# Translate wizard (CMD-6, LNG-8).
+# Forms: dat — the dative after «aus dem» («englischen»), acc — after «ins» («englische»).
+translate:
+  forms: [dat, acc]
+  from: ["übersetze aus dem {from_dat}"]
+  to: ["übersetze ins {to_acc}"]
+  languages:
+    en: {dat: "englischen", acc: "englische"}
+    ru: {dat: "russischen", acc: "russische"}
+    de: {dat: "deutschen", acc: "deutsche"}
+    it: {dat: "italienischen", acc: "italienische"}
+    es: {dat: "spanischen", acc: "spanische"}
+    fr: {dat: "französischen", acc: "französische"}

@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: 2026 Tamakamo Voice Assistant contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Built-in command set for command language Spanish (architecture 4.6; requirements section 7).
+# Phrases pass the vocabulary check against the catalog command model (V7) before release.
+version: 1
+language: es
+commands:
+  echo:     {phrases: ["eco", "prueba de sonido"]}
+  question: {phrases: ["pregunta", "una pregunta"]}
+  repeat:   {phrases: ["repite", "otra vez"]}
+  explain:  {phrases: ["explica más", "cuéntame más", "más detalles"]}
+  stop:     {phrases: ["basta", "detente", "cancelar"], reserved: ["basta", "detente", "cancelar"]}
+# CMD-24: frequent words of the language; none of them is a word of a built-in phrase or a template.
+trap_words: [
+  "el", "la", "que", "y", "a", "en", "un", "ser", "se", "no", "por", "con", "su", "lo", "como", "pero",
+  "sus", "le", "ya", "o", "este", "sí", "porque", "esta", "entre", "cuando", "muy", "sin", "sobre",
+  "también", "me", "hasta", "hay", "donde", "quien", "desde", "todo", "nos", "todos", "uno", "les", "ni",
+  "otros", "ese", "eso", "ellos", "esto", "antes", "unos", "yo", "bueno", "bien", "gracias", "hola", "ahora",
+  "aquí", "mucho", "nada", "entonces", "gente", "cosa", "tiempo", "día", "vale", "claro", "qué", "tengo",
+  "tiene", "es", "está", "son"
+]
+prompts:
+  explain: "The user said \"explain more\" about the previous answer and added no request. Decide what the user wants; usually it is a more detailed explanation of that answer. Reply in {answer_language}."
+  explain_with_data: "The user said \"explain more\" about the previous answer and added a request: \"{data}\". Decide what the user wants, for example a more detailed explanation or an answer to a follow-up question about that answer. Reply in {answer_language}."
+# Translate wizard (CMD-6, LNG-8).
+translate:
+  forms: [name]
+  from: ["traduce del {from_name}"]
+  to: ["traduce al {to_name}"]
+  languages:
+    en: {name: "inglés"}
+    ru: {name: "ruso"}
+    de: {name: "alemán"}
+    it: {name: "italiano"}
+    es: {name: "español"}
+    fr: {name: "francés"}
