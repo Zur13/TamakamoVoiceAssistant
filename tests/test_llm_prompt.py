@@ -161,6 +161,16 @@ def test_llm_exchange_is_previous_question_and_answer() -> None:
     assert exchange_text(no_data).startswith("Previous question: question\n")
 
 
+def test_another_llm_command_is_named_before_its_data() -> None:
+    """A translation's data alone read as a question: asked "why so?", the model explained why it had
+    answered in Italian instead of explaining the translation (2026-12-11)."""
+    translation = entry((Segment("it", "Me ne andrò lontano."),), data="Я уеду далеко.", title="переведи на итальянский",
+                        command_id="translate_ru_it")  # fmt: skip
+    assert exchange_text(translation) == ("Previous request: переведи на итальянский: Я уеду далеко.\n"
+                                          "Previous answer: Me ne andrò lontano.")  # fmt: skip
+    assert exchange_text(replace(translation, data=None)) == "Previous request: переведи на итальянский\nPrevious answer: Me ne andrò lontano."
+
+
 def test_other_command_exchange_is_in_the_neutral_form() -> None:
     echo = entry((Segment("en", "hello world"),), context=False, data="hello world", title="Echo", command_id="echo")
     assert exchange_text(echo) == "User's request: Echo: hello world\nAssistant's answer: hello world"

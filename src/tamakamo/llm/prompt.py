@@ -54,6 +54,9 @@ side, which the context budget needs."""
 
 # Labels of the request text (sent to the model, English, architecture 6.9).
 PREVIOUS_QUESTION = "Previous question: "
+PREVIOUS_REQUEST = "Previous request: "
+PLAIN_QUESTION = "question"
+"""The built-in question command: its data is the question itself, sent without its title."""
 PREVIOUS_ANSWER = "Previous answer: "
 USER_REQUEST = "User's request: "
 ASSISTANT_ANSWER = "Assistant's answer: "
@@ -230,15 +233,21 @@ def answer_text(segments: Sequence[Segment]) -> str:
 def exchange_text(entry: HistoryEntry) -> str:
     """One exchange of the history as two lines.
 
-    ``context`` True (an ``llm.*`` exchange): "Previous question" (its data text or, without data,
-    the command phrase) and "Previous answer". Otherwise the neutral form of another command: "User's
-    request" (the command title and its data text) and "Assistant's answer" (architecture 6.9).
+    ``context`` True (an ``llm.*`` exchange): for the built-in question, "Previous question" (its data
+    text or, without data, the command phrase); for another ``llm.*`` command, "Previous request" with
+    the command title before the data, so the model knows what was asked (a translation's data alone
+    read as a question, 2026-12-11); then "Previous answer". Otherwise the neutral form of another
+    command: "User's request" (the command title and its data text) and "Assistant's answer"
+    (architecture 6.9).
     """
     data = entry.data.text.strip() if entry.data is not None and entry.data.text else ""
     answer = answer_text(entry.answer.segments) if entry.answer is not None else ""
-    if entry.context:
+    if entry.context and entry.command_id == PLAIN_QUESTION:
         question = data or (entry.phrase or "").strip() or entry.title
         return f"{PREVIOUS_QUESTION}{question}\n{PREVIOUS_ANSWER}{answer}"
+    if entry.context:
+        request = f"{entry.title}: {data}" if data else entry.title
+        return f"{PREVIOUS_REQUEST}{request}\n{PREVIOUS_ANSWER}{answer}"
     request = f"{entry.title}: {data}" if data else entry.title
     return f"{USER_REQUEST}{request}\n{ASSISTANT_ANSWER}{answer}"
 

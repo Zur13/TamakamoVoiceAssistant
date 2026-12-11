@@ -8,7 +8,7 @@ they are built for any answer language A and the next output languages B1, B2 th
 
 - ``inline``: ", like this: <A>The word </A><B1>grazie</B1><A> means "thank you".</A>", or "." without
   another language with data, so the rule sentence always ends;
-- ``dialogues``: "Examples:" with a mixed answer (needs B2), an answer in A alone, an answer in B1 because
+- ``dialogues``: made-up example requests and replies (``EXAMPLES_HEADER``) with a mixed answer (needs B2), an answer in A alone, an answer in B1 because
   the user asks for it.
 
 Without data for the answer language part (c) states the rules without examples.
@@ -23,6 +23,9 @@ from tamakamo.core.files import load_yaml_file
 from tamakamo.core.template import Template
 
 EXAMPLES_FILE = Path(__file__).with_name("prompt_examples.yaml")
+EXAMPLES_HEADER = "Examples of the tags (made-up requests, not part of this conversation):"
+EXAMPLE_REQUEST = "Example request: "
+EXAMPLE_REPLY = "Example reply: "
 _NAMES = {f"{k}_{x}" for k in ("thanks", "station", "in", "In") for x in ("a", "b1", "b2")}
 
 
@@ -62,11 +65,13 @@ def build(answer: str, languages: Sequence[str]) -> tuple[str, str]:
     inline = "."  # without another language: the rule sentence just ends
     if others:
         inline = ", like this: " + _tagged(a["word_means"], codes, values)
-    lines = ["Examples:"]
+    # Labelled as made-up examples: as "User:"/"Assistant:" lines a model took them for earlier turns
+    # of the conversation and "explained" an example instead of the real previous answer (2026-12-11).
+    lines = [EXAMPLES_HEADER]
     if len(others) >= 2:
-        lines += [f"User: {_fill(a['ask_station'], values)}", f"Assistant: {_tagged(a['answer_station'], codes, values)}"]
-    lines += [f"User: {a['ask_colosseum']}", f"Assistant: <{answer}>{a['colosseum']}</{answer}>"]
+        lines += [f"{EXAMPLE_REQUEST}{_fill(a['ask_station'], values)}", f"{EXAMPLE_REPLY}{_tagged(a['answer_station'], codes, values)}"]
+    lines += [f"{EXAMPLE_REQUEST}{a['ask_colosseum']}", f"{EXAMPLE_REPLY}<{answer}>{a['colosseum']}</{answer}>"]
     if others:
         b1 = others[0]
-        lines += [f"User: {_fill(a['ask_only'], values)}", f"Assistant: <{b1}>{data[b1]['capital']}</{b1}>"]
+        lines += [f"{EXAMPLE_REQUEST}{_fill(a['ask_only'], values)}", f"{EXAMPLE_REPLY}<{b1}>{data[b1]['capital']}</{b1}>"]
     return inline, "\n" + "\n".join(lines)

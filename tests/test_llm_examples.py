@@ -13,7 +13,7 @@ from tamakamo.llm.examples import build
 from tamakamo.llm.prompt import MAX_PROMPT_TOKENS, prompt_token_bound
 
 V1 = ("en", "ru", "de", "it", "es", "fr")
-TAGGED = re.compile(r"Assistant: (.*)$", re.MULTILINE)
+TAGGED = re.compile(r"Example reply: (.*)$", re.MULTILINE)
 
 
 @pytest.mark.parametrize(("answer", "other1", "other2"), list(itertools.permutations(V1, 3)))
@@ -48,7 +48,15 @@ def test_smaller_profiles_drop_what_they_cannot_show() -> None:
 def test_a_language_without_data_gets_the_rules_alone() -> None:
     text = PromptBuilder().build(LlmRequest("x", "", "uk", ("uk", "en"), {}, {}, (), None, "llm.answer"), True)
     assert "even a single word inside a sentence.\nAlways begin the reply with a tag" in text
-    assert "Examples:" not in text
+    assert "Example" not in text
+
+
+def test_examples_are_marked_as_not_part_of_the_conversation() -> None:
+    """A model took "User:"/"Assistant:" example lines for earlier turns and explained "where is the
+    station" instead of the real previous answer (2026-12-11)."""
+    _, dialogues = build("ru", ("ru", "it", "en"))
+    assert "not part of this conversation" in dialogues and "Example request: " in dialogues
+    assert "User:" not in dialogues and "Assistant:" not in dialogues
 
 
 @pytest.mark.parametrize("answer", V1)

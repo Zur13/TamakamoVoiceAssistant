@@ -22,8 +22,8 @@ trap_words: [
   "etwas"
 ]
 prompts:
-  explain: "The user said \"explain more\" about the previous answer and added no request. Decide what the user wants; usually it is a more detailed explanation of that answer. Reply in {answer_language}."
-  explain_with_data: "The user said \"explain more\" about the previous answer and added a request: \"{data}\". Decide what the user wants, for example a more detailed explanation or an answer to a follow-up question about that answer. Reply in {answer_language}."
+  explain: "The user said \"explain more\" about the previous answer and added nothing. Explain the content of that answer in more detail: its facts, meaning or wording. If it was a translation, explain the translation: what it means, why these words and this grammar. Reply in {answer_language}."
+  explain_with_data: "The user said \"explain more\" about the previous answer and added: \"{data}\". These words ask about the content of the previous answer, not about you or the app, unless they say so explicitly. Answer them about that answer; if it was a translation, they ask about the translation: its meaning, the choice of words or the grammar. Reply in {answer_language}."
 # Translate wizard (CMD-6, LNG-8).
 # Forms: dat — the dative after «aus dem» («englischen»), acc — after «ins» («englische»).
 translate:
