@@ -123,3 +123,69 @@ def test_states_the_machine_cannot_produce_are_injected(tmp_path: Path) -> None:
     denied = SystemCheckItem("microphone_permission", "failed", "system.advice.microphone_permission")
     probe = WindowsSystemProbe(lambda: tmp_path, inject={"microphone_permission": denied}, gpu_query=lambda: None)
     assert {i.id: i for i in probe.check()}["microphone_permission"] == denied
+
+
+# --- audio host re-initialisation (D10, D31) ------------------------------------------------------------
+
+
+def test_a_stalled_audio_reinitialisation_logs_where_every_thread_is(monkeypatch, caplog) -> None:  # type: ignore[no-untyped-def]
+    """A re-initialisation that hangs names its phase and the threads' code locations, so the next hang
+    can be traced from the log (the device-change hang of 2026-12-11 left nothing to go on)."""
+    import logging
+    import threading
+    from types import SimpleNamespace
+
+    from tamakamo.platform import audiohost
+
+    monkeypatch.setattr(audiohost, "_sd", lambda: SimpleNamespace(_terminate=lambda: None, _initialize=lambda: None))
+    release = threading.Event()
+
+    class SlowHolder:
+        def close_streams(self) -> None:
+            release.wait(5)
+
+        def reopen_streams(self) -> None:
+            pass
+
+    host = audiohost.PortAudioHost(stall_s=0.2)
+    host.subscribe(SlowHolder())  # type: ignore[arg-type]
+    with caplog.at_level(logging.INFO, logger="tamakamo.platform.audiohost"):
+        worker = threading.Thread(target=host.reinitialize, name="audio-devices")
+        worker.start()
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not any("stalled" in r.getMessage() for r in caplog.records):
+            time.sleep(0.02)
+        release.set()
+        worker.join(5)
+    stalled = next(r.getMessage() for r in caplog.records if "stalled" in r.getMessage())
+    assert "closing the streams of SlowHolder" in stalled and "--- thread audio-devices" in stalled
+    assert "close_streams" in stalled  # the code location where it waits
+    assert any("audio re-initialised in" in r.getMessage() for r in caplog.records)
+    with host.lock:  # re-entrant, for a holder that opens a stream during a re-initialisation
+        with host.lock:
+            assert host.generation == 1
+
+
+def test_the_device_list_does_not_wait_for_a_slow_reinitialisation(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import threading
+
+    from tamakamo.platform import audiohost
+
+    monkeypatch.setattr(audiohost, "LIST_WAIT_S", 0.1)
+    host = audiohost.PortAudioHost()
+    host._last_devices = ["known"]  # type: ignore[list-item]
+    held = threading.Event()
+    release = threading.Event()
+
+    def hold() -> None:
+        with host.lock:
+            held.set()
+            release.wait(5)
+
+    holder = threading.Thread(target=hold)
+    holder.start()
+    held.wait(5)
+    started = time.monotonic()
+    assert host.devices() == ["known"] and time.monotonic() - started < 2
+    release.set()
+    holder.join(5)

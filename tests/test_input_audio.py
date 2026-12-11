@@ -91,15 +91,30 @@ def test_stopped_cuts_the_reference_and_a_failing_canceller_is_bypassed() -> Non
 
 
 class FakeHost:
+    """``AudioHost``: its lock is re-entrant, and a device lookup checks the lock order (the host's lock
+    is held by the caller), as a lookup under only the holder's lock deadlocks with ``reinitialize``."""
+
     def __init__(self) -> None:
         self.listed = True
         self.holders: list = []
+        self.lock = threading.RLock()
+        self.unordered = 0
 
     def device_index(self, kind, name):  # type: ignore[no-untyped-def]
-        return (3, "Microphone Array (Test)", True) if self.listed else None
+        if not self.lock._is_owned():  # type: ignore[attr-defined]
+            self.unordered += 1
+        with self.lock:
+            return (3, "Microphone Array (Test)", True) if self.listed else None
 
     def subscribe(self, holder) -> None:  # type: ignore[no-untyped-def]
         self.holders.append(holder)
+
+    def reinitialize(self) -> None:
+        with self.lock:
+            for holder in self.holders:
+                holder.close_streams()
+            for holder in self.holders:
+                holder.reopen_streams()
 
 
 class FakeStream:
@@ -112,7 +127,8 @@ class FakeStream:
         if self._fail:
             raise OSError("-9996 invalid device")
         self.active = True
-        threading.Thread(target=self._run, daemon=True).start()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
 
     def _run(self) -> None:
         while not self._stop.wait(BLOCK / SAMPLE_RATE):
@@ -123,8 +139,13 @@ class FakeStream:
         self._stop.set()
 
     def abort(self) -> None:
+        """Like PortAudio: returns only when the callback thread has ended."""
         self._stop.set()
         self.active = False
+        thread = getattr(self, "_thread", None)
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(5)
+            assert not thread.is_alive(), "abort() waited for a callback that never returned"
 
     def close(self) -> None:
         pass
@@ -154,6 +175,52 @@ def test_opens_reads_and_recovers_from_a_lost_device() -> None:
     host.listed = True
     read_for(source, 1.5)
     assert states[-1] == "ok" and source.breaks >= 2
+    source.close()
+
+
+def test_the_callback_never_waits_for_the_source_lock() -> None:
+    """Closing a stream holds the source's lock and waits for the callback; a callback that took the
+    same lock would never return (the hang after a device change, 2026-12-11)."""
+    host = FakeHost()
+    source = WasapiSource(host, lambda: "auto", stream_factory=lambda index: FakeStream(source._callback))  # type: ignore[arg-type]
+    data = np.full((BLOCK, 1), 0.05, np.float32)
+    with source._lock:
+        callback = threading.Thread(target=source._callback, args=(data, BLOCK, None, SimpleNamespace(input_overflow=False)))
+        callback.start()
+        callback.join(2)
+        assert not callback.is_alive()
+    assert source.now() >= BLOCK
+
+
+def test_device_changes_during_reads_and_reopens_never_deadlock() -> None:
+    """The host's lock comes before the source's everywhere: the watchdog, open and close against
+    ``reinitialize`` from the device watcher, many times over."""
+    host = FakeHost()
+    streams: list[FakeStream] = []
+    source = WasapiSource(host, lambda: "auto",  # type: ignore[arg-type]
+                          stream_factory=lambda index: streams.append(FakeStream(source._callback)) or streams[-1])  # fmt: skip
+    source.open()
+    stop = threading.Event()
+
+    def reader() -> None:
+        while not stop.is_set():
+            if streams:
+                streams[-1].halt()  # blocks stop: the watchdog closes and reopens
+            source.read(0.01)
+
+    def watcher() -> None:
+        for _ in range(60):
+            host.reinitialize()
+            time.sleep(0.002)
+
+    threads = [threading.Thread(target=reader, daemon=True), threading.Thread(target=watcher, daemon=True)]
+    for thread in threads:
+        thread.start()
+    threads[1].join(20)
+    stop.set()
+    threads[0].join(5)
+    assert not any(thread.is_alive() for thread in threads), "deadlock"
+    assert host.unordered == 0  # every device lookup came with the host's lock held
     source.close()
 
 

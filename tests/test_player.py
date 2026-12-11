@@ -31,6 +31,7 @@ class FakeHost:
         self.default = default
         self.holders: list[Any] = []
         self.reinits = 0
+        self.lock = threading.RLock()
 
     def devices(self) -> list[Any]:
         return []

@@ -11,7 +11,10 @@ holders reopen, then ``audio.devices_changed`` follows.
 
 import ctypes
 import logging
+import sys
 import threading
+import time
+import traceback
 from collections.abc import Callable
 from ctypes import wintypes
 
@@ -22,6 +25,10 @@ from tamakamo.contracts.platform import AudioDeviceInfo, AudioStreamHolder
 log = logging.getLogger(__name__)
 
 WASAPI = "Windows WASAPI"
+LIST_WAIT_S = 3.0
+"""How long a page's device list waits for a re-initialisation before it gets the last known list."""
+STALL_S = 10.0
+"""A re-initialisation still running after this long is logged with every thread's stack."""
 
 
 def _sd():  # type: ignore[no-untyped-def]
@@ -33,15 +40,33 @@ def _sd():  # type: ignore[no-untyped-def]
 class PortAudioHost:
     """Contract ``AudioHost``. Thread-safe; ``reinitialize`` is serialised."""
 
-    def __init__(self, bus: EventBus | None = None) -> None:
+    def __init__(self, bus: EventBus | None = None, stall_s: float = STALL_S) -> None:
         self._bus = bus
         self._holders: list[AudioStreamHolder] = []
         self._lock = threading.RLock()
+        self._stall_s = stall_s
+        self._last_devices: list[AudioDeviceInfo] = []
         self.generation = 0
         """Grows with every re-initialisation; device indices are valid only within one generation."""
 
+    @property
+    def lock(self) -> threading.RLock:
+        """Contract ``AudioHost.lock``: taken before a holder's own lock."""
+        return self._lock
+
     def devices(self) -> list[AudioDeviceInfo]:
-        """WASAPI endpoints with their full names; the defaults marked."""
+        """WASAPI endpoints with their full names; the defaults marked. While a re-initialisation takes
+        longer than ``LIST_WAIT_S``, the last known list: a page never waits on PortAudio."""
+        if not self._lock.acquire(timeout=LIST_WAIT_S):
+            log.info("device list: PortAudio is busy, the last known list is used")
+            return list(self._last_devices)
+        try:
+            self._last_devices = self._query_devices()
+            return list(self._last_devices)
+        finally:
+            self._lock.release()
+
+    def _query_devices(self) -> list[AudioDeviceInfo]:
         sd = _sd()
         with self._lock:
             apis = sd.query_hostapis()
@@ -86,25 +111,47 @@ class PortAudioHost:
 
     def reinitialize(self, direction: str = "input", default_changed: bool = True) -> None:
         sd = _sd()
-        with self._lock:
-            for holder in self._holders:
+        phase = ["waiting for the audio lock"]
+        started = time.monotonic()
+        stall = threading.Timer(self._stall_s, _log_stall, args=(phase,))
+        stall.daemon = True
+        stall.start()
+        try:
+            with self._lock:
+                for holder in self._holders:
+                    phase[0] = f"closing the streams of {type(holder).__name__}"
+                    try:
+                        holder.close_streams()
+                    except Exception:  # noqa: BLE001 - one holder never blocks the others
+                        log.exception("closing audio streams failed")
+                phase[0] = "restarting PortAudio"
                 try:
-                    holder.close_streams()
-                except Exception:  # noqa: BLE001 - one holder never blocks the others
-                    log.exception("closing audio streams failed")
-            try:
-                sd._terminate()
-            except Exception:  # noqa: BLE001 - a broken earlier init is replaced anyway
-                pass
-            sd._initialize()
-            self.generation += 1
-            for holder in self._holders:
-                try:
-                    holder.reopen_streams()
-                except Exception:  # noqa: BLE001 - the holder retries on its own (watchdog)
-                    log.exception("reopening audio streams failed")
+                    sd._terminate()
+                except Exception:  # noqa: BLE001 - a broken earlier init is replaced anyway
+                    pass
+                sd._initialize()
+                self.generation += 1
+                for holder in self._holders:
+                    phase[0] = f"reopening the streams of {type(holder).__name__}"
+                    try:
+                        holder.reopen_streams()
+                    except Exception:  # noqa: BLE001 - the holder retries on its own (watchdog)
+                        log.exception("reopening audio streams failed")
+        finally:
+            stall.cancel()
+        log.info("audio re-initialised in %.1f s (generation %d)", time.monotonic() - started, self.generation)
         if self._bus is not None:
             self._bus.publish(AudioDevicesChanged(direction, default_changed))  # type: ignore[arg-type]
+
+
+def _log_stall(phase: list[str]) -> None:
+    """A re-initialisation that does not finish: where every thread is (code locations only, no data)."""
+    stacks = []
+    names = {t.ident: t.name for t in threading.enumerate()}
+    for ident, frame in sys._current_frames().items():
+        where = "".join(traceback.format_stack(frame, limit=6)).rstrip()
+        stacks.append(f"--- thread {names.get(ident, ident)}\n{where}")
+    log.warning("audio re-initialisation stalled while %s\n%s", phase[0], "\n".join(stacks))
 
 
 # --- change detection without PortAudio -----------------------------------------------------------

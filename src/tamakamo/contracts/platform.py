@@ -3,9 +3,10 @@
 """Ports provided by ``platform``: all Windows-specific services (ARC-12)."""
 
 from collections.abc import Iterator, Mapping
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from tamakamo.contracts.events import AppPhase
 
@@ -33,7 +34,15 @@ class AudioStreamHolder(Protocol):
 
 
 class AudioHost(Protocol):
-    """platform; the only owner of PortAudio initialisation (section 5.2, "PortAudio owner")."""
+    """platform; the only owner of PortAudio initialisation (section 5.2, "PortAudio owner").
+
+    Lock order: ``lock`` first, then a holder's own lock. ``reinitialize`` holds ``lock`` while it
+    calls the holders, so a holder that opens or closes a stream, or asks for a device, takes ``lock``
+    before its own lock; the other order deadlocks with a device change.
+    """
+
+    lock: AbstractContextManager[Any]
+    """Re-entrant; held while PortAudio restarts and while a holder opens or closes a stream."""
 
     def devices(self) -> list[AudioDeviceInfo]:
         """WASAPI endpoints and defaults."""

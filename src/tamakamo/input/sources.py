@@ -61,6 +61,10 @@ class WasapiSource:
         self._stream_factory = stream_factory
         self._queue: queue.Queue[np.ndarray] = queue.Queue(maxsize=QUEUE_SECONDS * SAMPLE_RATE // BLOCK)
         self._lock = threading.RLock()
+        """The stream and its state. Taken after ``host.lock`` (contract ``AudioHost``), never by the
+        stream callback: closing a stream waits for its callback to return."""
+        self._counts = threading.Lock()
+        """The callback's counters only; never held while PortAudio is called."""
         self._stream: Any = None
         self._captured = 0  # samples handed out by read()
         self._received = 0  # samples received by the callback
@@ -87,20 +91,20 @@ class WasapiSource:
         return AudioBlock(samples)
 
     def now(self) -> int:
-        with self._lock:
+        with self._counts:
             since = time.monotonic() - self._last_block
             return self._received + int(min(since, BLOCK / SAMPLE_RATE) * SAMPLE_RATE)
 
     # --- control ------------------------------------------------------------------------------------
 
     def open(self) -> None:
-        with self._lock:
+        with self._host.lock, self._lock:
             self._wanted_open = True
             self._reopen_attempt = 0
             self._try_open()
 
     def close(self) -> None:
-        with self._lock:
+        with self._host.lock, self._lock:
             self._wanted_open = False
             self._close_stream()
             while not self._queue.empty():
@@ -112,11 +116,11 @@ class WasapiSource:
     # --- AudioStreamHolder (AudioHost re-initialisation) --------------------------------------------
 
     def close_streams(self) -> None:
-        with self._lock:
+        with self._host.lock, self._lock:
             self._close_stream()
 
     def reopen_streams(self) -> None:
-        with self._lock:
+        with self._host.lock, self._lock:
             if self._wanted_open:
                 self._reopen_attempt = 0
                 self._try_open()
@@ -150,7 +154,8 @@ class WasapiSource:
         self._stream = stream
         self.device = full_name
         self.breaks += 1
-        self._last_block = time.monotonic()
+        with self._counts:
+            self._last_block = time.monotonic()
         self._silent_since = None
         self._reopen_attempt = 0
         self._set_state("ok")
@@ -170,7 +175,7 @@ class WasapiSource:
 
     def _callback(self, indata: np.ndarray, frames: int, time_info: Any, status: Any) -> None:
         block = np.array(indata[:, 0], dtype=np.float32, copy=True)
-        with self._lock:
+        with self._counts:  # not self._lock: abort() waits for this callback while holding that lock
             self._received += block.size
             self._last_block = time.monotonic()
             if getattr(status, "input_overflow", False):
@@ -203,7 +208,7 @@ class WasapiSource:
 
     def _watchdog(self) -> None:
         """Called when no block arrived within a read timeout."""
-        with self._lock:
+        with self._host.lock, self._lock:  # the host's lock first: it may reopen or look up the device
             if not self._wanted_open:
                 return
             now = time.monotonic()
