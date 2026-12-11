@@ -534,7 +534,7 @@
         s.state ? el("span", { class: "badge small-badge status-warning", text: t("ui.scripts.state." + s.state) }) : null,
         s.running ? el("span", { class: "badge small-badge status-ok", text: t("ui.scripts.running") }) : null,
         el("span", { class: "row-tools" }, ...tools)),
-      el("p", { class: "command-line", text: s.command_line.join(" ") }),
+      el("p", { class: "command-line", text: s.command_line.map((part) => (/\s/.test(part) || !part ? '"' + part + '"' : part)).join(" ") }),
       el("p", { class: "hint", text: t("ui.scripts.summary", { data_via: t("ui.scripts.f.data_via." + s.data_via),
         output: t("ui.scripts.f.output." + s.output), seconds: s.timeout_s }) }),
       s.state ? el("p", { class: "hint", text: t("ui.scripts.state_hint." + s.state) }) : null,
@@ -1421,7 +1421,10 @@
     });
     $("plan-cancel").addEventListener("click", () => $("plan-dialog").close());
     $("command-new").addEventListener("click", () => openEditor(null));
-    $("cmd-type").addEventListener("change", (e) => showFor(e.target.value));
+    $("cmd-type").addEventListener("change", (e) => {
+      if (!editing.original_id && e.target.value === "script.run") $("cmd-data-mode").value = "optional";  // a script may need no data
+      showFor(e.target.value);
+    });
     $("cmd-run").addEventListener("change", () => showFor($("cmd-type").value));
     $("script-new").addEventListener("click", () => openScript(null));
     $("sc-cancel").addEventListener("click", () => $("script-dialog").close());
