@@ -40,7 +40,7 @@ from tamakamo.core.bus import EventBus
 from tamakamo.core.clock import SessionClock
 from tamakamo.core.consents import FileConsentStore
 from tamakamo.core.files import FileError, load_yaml_file
-from tamakamo.core.languages import english_name
+from tamakamo.core.languages import english_name, voices_to_assign
 from tamakamo.core.locale import Locales
 from tamakamo.core.log import AppLog, LogHandler
 from tamakamo.core.paths import AppPaths, expand_path
@@ -264,6 +264,7 @@ class App:
 
         self._start_llm()
         self._start_commands()
+        self._assign_voices()
         self._start_output()
         self._start_input()
 
@@ -435,8 +436,9 @@ class App:
         self.text = TextInput(self.bus)
 
     def _readiness(self, command: CommandRecord) -> str | None:
-        """CMD-7: what a command lacks: ``no_provider`` (LLM), ``no_component`` (voice, recogniser),
-        ``no_script`` (not registered) or ``script_changed`` (changed or missing since confirmation, CMD-15)."""
+        """CMD-7: what a command lacks: ``no_provider`` (LLM), ``no_voice:<language>`` (no voice for the
+        answer language), ``no_script`` (not registered) or ``script_changed`` (changed or missing since
+        confirmation, CMD-15)."""
         get = self.settings.get
         if command.action_type.startswith("llm.") and (self.llm is None or not get("llm.model")):
             return "no_provider"
@@ -452,7 +454,7 @@ class App:
         if speaks:
             answer = command.answer_language((get("languages.data", ["en"]) or ["en"])[0], primary_out)
             if self._voice_for(answer) is None:
-                return "no_component"
+                return f"no_voice:{answer}"  # the page names the language (CMD-7)
         return None
 
     def _voice_for(self, language: str) -> str | None:
@@ -618,6 +620,20 @@ class App:
             self.bus.publish(CommandsChanged(self.commands_file.version))
             log.info("%d commands disabled with their language (LNG-5)", len(command_ids))
 
+    def _assign_voices(self) -> None:
+        """LNG-6: an output language without a chosen voice gets the first installed voice for it, so a
+        language never looks covered on the Languages page while its answers have no voice."""
+        get = self.settings.get
+        voices = dict(get("output.voices", {}) or {})
+        try:
+            infos = ComponentsAdminService(self.components).components()
+        except Exception:  # noqa: BLE001 - a broken catalog leaves the choice to the page
+            log.exception("voice assignment skipped")
+            return
+        added = voices_to_assign(infos, list(get("languages.output", ["en"]) or []), voices)
+        if added and self.settings.update({"output.voices": {**voices, **added}}) == []:
+            log.info("voices assigned to output languages: %s", ", ".join(f"{k}={v}" for k, v in sorted(added.items())))
+
     def _retitle_builtins(self) -> None:
         """AC-18: a built-in command whose title is still a shipped one follows the interface language;
         a title the user changed stays."""
@@ -652,6 +668,8 @@ class App:
 
     def _on_component_state(self, event: ComponentStateChanged) -> None:
         component = self.catalog.get(event.component_id)
+        if component is not None and component.kind == "voice" and event.state == "installed":
+            self._assign_voices()
         kinds = ("vad", "command_recognizer", "wake_embedding", "wake_kws", "data_recognizer")
         if component is not None and component.kind in kinds and event.state in ("installed", "not_installed"):
             self._restart_input_soon(f"{component.kind} {event.state}")
@@ -702,6 +720,8 @@ class App:
                 self.tray.refresh()
         if "languages.command" in keys:
             threading.Thread(target=self._change_command_language, name="command-language", daemon=True).start()
+        if "languages.output" in keys:
+            self._assign_voices()
         if "audio.input_device" in keys and self.voice is not None:
             self.voice.reopen()
         if "audio.output_device" in keys and hasattr(self.player, "reopen"):

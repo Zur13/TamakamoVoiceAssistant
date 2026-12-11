@@ -216,6 +216,17 @@ class CommandsEditorService:
 
     # --- Translate wizard (CMD-6, LNG-8, LNG-13) ------------------------------------------------------
 
+    def ready(self, record: Mapping[str, Any]) -> str | None:
+        if not list((record.get("phrases") or {}).get(self._language(), []) or []):
+            return "no_phrases"
+        draft = dict(record)
+        draft["id"] = draft.get("id") or "draft"
+        parsed, errors = parse_commands(load_yaml(dump_yaml({"version": 1, "commands": [copy.deepcopy(draft)]})))
+        if parsed is None or errors:
+            return None
+        command = parsed.get(str(draft["id"]))
+        return self._readiness(command) if command is not None else None
+
     def suggestion_source(self, record: Mapping[str, Any]) -> tuple[str, list[str]]:
         own = [str(p) for p in ((record.get("phrases") or {}).get("en") or []) if str(p).strip()]
         if own:

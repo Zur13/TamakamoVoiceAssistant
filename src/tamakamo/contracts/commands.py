@@ -197,6 +197,12 @@ class CommandsEditor(Protocol):
 
     def match(self, text: str, matched_command: str | None = None) -> PhraseMatch: ...
 
+    def ready(self, record: Mapping[str, Any]) -> str | None:
+        """CMD-7 for a record as the page holds it, saved or not: ``no_phrases`` or the app's readiness
+        code (for example ``no_voice:ru``); None when it would run. A record with errors gives None:
+        its errors are reported by ``check``."""
+        ...
+
     def suggestion_source(self, record: Mapping[str, Any]) -> tuple[str, list[str]]:
         """LNG-11: (language, texts) the LLM translates into phrases of the command language: the
         record's English phrases, the shipped English phrases of a built-in command, English phrases from

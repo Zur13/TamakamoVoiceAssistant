@@ -381,10 +381,13 @@
     const tools = [];
     if (kind === "output") {
       const voices = l.voice_options[code] || [];
+      const none = !l.voices[code];  // never show a voice as chosen when none is (LNG-6)
       const select = el("select", { "aria-label": t("ui.languages.voice") },
+        ...(none ? [el("option", { value: "", text: t("ui.languages.no_voice_option") })] : []),
         ...voices.map((v) => el("option", { value: v.id, text: v.id + (v.installed ? "" : " · " + t("component.state.not_installed")) })));
-      select.value = l.voices[code] || (voices[0] && voices[0].id) || "";
-      select.addEventListener("change", () => saveLanguages({ voices: { [code]: select.value } }).catch(Tk.showError));
+      select.value = l.voices[code] || "";
+      select.addEventListener("change", () => select.value && saveLanguages({ voices: { [code]: select.value } }).catch(Tk.showError));
+      if (none) tools.push(el("span", { class: "badge small-badge status-warning", text: t("ui.languages.no_voice") }));
       const chosen = voices.find((v) => v.id === select.value);
       tools.push(select, el("button", { type: "button", class: "small", text: t("ui.responses.listen"), disabled: !(chosen && chosen.installed),
         onclick: () => api("POST", "/api/languages/voices/" + encodeURIComponent(select.value) + "/preview", { language: code }).catch(Tk.showError) }));
@@ -467,6 +470,17 @@
       ...findings.map((f) => el("li", { class: f.level, text: findingText(f) })));
   }
 
+  function readyText(code) {  // CMD-7: "no_voice:ru" names the language
+    const [kind, language] = String(code).split(":");
+    return t("ui.commands.ready." + kind, { language: language ? langName(language) : "" });
+  }
+
+  function commandsStatus(text, good) {
+    const line = $("commands-status");
+    line.className = "status-line " + (good ? "good" : "bad");
+    line.textContent = text;
+  }
+
   function commandRow(item) {
     const r = item.record;
     const language = commandsData.language;
@@ -483,13 +497,13 @@
         el("span", { class: "response-code", text: r.id }),
         r.builtin ? el("span", { class: "badge small-badge status-ok", text: t("ui.commands.builtin") }) : null,
         !enabled ? el("span", { class: "badge small-badge", text: t("ui.commands.disabled") }) : null,
-        item.ready ? el("span", { class: "badge small-badge status-warning", title: t("ui.commands.ready." + item.ready), text: t("ui.commands.not_ready") }) : null,
+        item.ready ? el("span", { class: "badge small-badge status-warning", title: readyText(item.ready), text: t("ui.commands.not_ready") }) : null,
         el("span", { class: "hint", text: t("ui.commands.type." + ((r.action || {}).type || "")) }),
         el("span", { class: "row-tools" }, ...tools)),
       el("div", { class: "chips" }, ...(phrases.length ? phrases.map((p) =>
         el("span", { class: "chip" + (item.single_word.includes(p) ? " single" : ""), title: item.single_word.includes(p) ? t("ui.commands.single_word") : "", text: p }))
         : [el("span", { class: "hint", text: t("ui.commands.ready.no_phrases") })])),
-      item.ready ? el("p", { class: "hint", text: t("ui.commands.ready." + item.ready) }) : null);
+      item.ready ? el("p", { class: "warning-text", text: readyText(item.ready) }) : null);
   }
 
   function renderCommands() {
@@ -712,6 +726,8 @@
   async function checkRecord() {
     const result = await api("POST", "/api/commands/check", { record: collectRecord() });
     renderFindings($("cmd-findings"), result.errors, result.findings);
+    if (result.ready && !result.errors.length) $("cmd-findings").append(el("li", { class: "warning", text: readyText(result.ready) }));
+    else if (!result.errors.length && !result.findings.length) $("cmd-findings").append(el("li", { class: "good", text: t("ui.commands.ready_ok") }));
   }
 
   async function saveRecord() {
@@ -729,6 +745,8 @@
     if (result === null) return; // too many: cancelled
     $("command-dialog").close();
     await loadCommands();
+    if (result.ready) commandsStatus(t("ui.commands.saved_not_ready", { command: editing.record.title || result.command_id, reason: readyText(result.ready) }), false);
+    else commandsStatus(t("ui.commands.saved"), true);
   }
 
   async function testText() {
@@ -820,9 +838,10 @@
             e.target.disabled = false;
           }
         } });
+      const ready = dr.ready && dr.ready !== "no_phrases" ? el("p", { class: "warning-text", text: readyText(dr.ready) }) : null;
       return el("div", { class: "draft" }, el("strong", { text: dr.record.title }),
         el("p", { class: "hint", text: area.value ? t("ui.translate.from_template") : t("ui.translate.manual") }), area,
-        suggest ? el("div", { class: "controls" }, suggest) : null, status, findings);
+        suggest ? el("div", { class: "controls" }, suggest) : null, status, findings, ready);
     }));
     $("tr-save").disabled = drafts.length === 0;
   }
@@ -830,9 +849,11 @@
   async function saveTranslate() {
     const status = $("tr-status");
     const existing = new Set(commandsData.commands.map((c) => c.record.id));
+    const notReady = [];
     for (const dr of drafts) {
       try {
-        await api("POST", "/api/commands/save", { record: dr.record, original_id: existing.has(dr.record.id) ? dr.record.id : null });
+        const saved = await api("POST", "/api/commands/save", { record: dr.record, original_id: existing.has(dr.record.id) ? dr.record.id : null });
+        if (saved && saved.ready) notReady.push(t("ui.commands.saved_not_ready", { command: dr.record.title, reason: readyText(saved.ready) }));
       } catch (error) {
         status.className = "status-line bad";
         status.textContent = t("ui.translate.refused", { command: dr.record.title });
@@ -841,9 +862,8 @@
     }
     $("translate-dialog").close();
     await loadCommands();
-    const line = $("test-result");
-    line.className = "status-line good";
-    line.textContent = t("ui.translate.saved");
+    if (notReady.length) commandsStatus(notReady.join(" "), false);
+    else commandsStatus(t("ui.translate.saved"), true);
   }
 
   // --- LLM (LLM-1 ... LLM-6, LLM-12) ---------------------------------------------------------------

@@ -70,7 +70,8 @@ class ActionTypeInfo:
     ``on_replace``: ``cancel`` or ``mute`` (``script.run`` mutes a foreground run).
     ``current_answer``: ``rewind`` (``core.repeat``), ``context`` (``llm.explain``) or ``none``.
     ``stops_all``: only ``core.stop``. ``ready`` False with ``not_ready_reason`` (CMD-7):
-    ``no_component``, ``no_phrases``, ``no_provider`` or ``invalid``.
+    ``no_component``, ``no_phrases``, ``no_provider`` or ``invalid``. A command's own readiness adds
+    ``no_voice:<language>`` (no voice for its answer language), ``no_script`` and ``script_changed``.
     """
 
     id: str

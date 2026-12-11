@@ -70,6 +70,38 @@ COMPONENTS = [
         "license": {"class": "open", "spdx": "CC0-1.0", "source": "MODEL_CARD at the pinned commit"},
         "voice": {"name": "joe", "region": "US", "quality": "medium", "speakers": 1},
     },
+    {
+        "id": "piper-de_de-thorsten-medium", "kind": "voice", "engine": "piper", "languages": ["de-DE"],
+        "revision": PIPER_REV,
+        "hf": (PIPER_REPO, PIPER_REV, "de/de_DE/thorsten/medium",
+               ["de_DE-thorsten-medium.onnx", "de_DE-thorsten-medium.onnx.json", "MODEL_CARD"]),
+        "license": {"class": "open", "spdx": "CC0-1.0", "source": "MODEL_CARD at the pinned commit"},
+        "voice": {"name": "thorsten", "region": "DE", "quality": "medium", "speakers": 1},
+    },
+    {
+        "id": "piper-it_it-paola-medium", "kind": "voice", "engine": "piper", "languages": ["it-IT"],
+        "revision": PIPER_REV,
+        "hf": (PIPER_REPO, PIPER_REV, "it/it_IT/paola/medium",
+               ["it_IT-paola-medium.onnx", "it_IT-paola-medium.onnx.json", "MODEL_CARD"]),
+        "license": {"class": "open", "spdx": "CC0-1.0", "source": "MODEL_CARD at the pinned commit"},
+        "voice": {"name": "paola", "region": "IT", "quality": "medium", "speakers": 1},
+    },
+    {
+        "id": "piper-es_es-davefx-medium", "kind": "voice", "engine": "piper", "languages": ["es-ES"],
+        "revision": PIPER_REV,
+        "hf": (PIPER_REPO, PIPER_REV, "es/es_ES/davefx/medium",
+               ["es_ES-davefx-medium.onnx", "es_ES-davefx-medium.onnx.json", "MODEL_CARD"]),
+        "license": {"class": "open", "spdx": "CC0-1.0", "source": "MODEL_CARD at the pinned commit"},
+        "voice": {"name": "davefx", "region": "ES", "quality": "medium", "speakers": 1},
+    },
+    {
+        "id": "piper-fr_fr-siwis-medium", "kind": "voice", "engine": "piper", "languages": ["fr-FR"],
+        "revision": PIPER_REV,
+        "hf": (PIPER_REPO, PIPER_REV, "fr/fr_FR/siwis/medium",
+               ["fr_FR-siwis-medium.onnx", "fr_FR-siwis-medium.onnx.json", "MODEL_CARD"]),
+        "license": {"class": "attribution", "spdx": "CC-BY-4.0", "source": "MODEL_CARD at the pinned commit"},
+        "voice": {"name": "siwis", "region": "FR", "quality": "medium", "speakers": 1},
+    },
 ]  # fmt: skip
 
 

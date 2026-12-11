@@ -16,10 +16,11 @@ exact for the scripts v1 offers (Latin, Cyrillic) and good enough for the others
 
 import json
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache, lru_cache
 from pathlib import Path
+from typing import Any
 
 LATIN = "latin"
 CYRILLIC = "cyrillic"
@@ -132,3 +133,19 @@ def is_word_mark(ch: str) -> bool:
         return False
     category = unicodedata.category(ch)
     return category.startswith("M") or (category.startswith("L") and letter_script(ch) is None)
+
+
+def voices_to_assign(components: Iterable[Any], output: Sequence[str], voices: Mapping[str, Any]) -> dict[str, str]:
+    """LNG-6: each output language without a chosen voice, with the first installed voice for it in
+    catalog order (``ComponentInfo`` items); a language without an installed voice is left out (it is
+    then a missing component, LNG-4)."""
+    infos = list(components)
+    out: dict[str, str] = {}
+    for language in output:
+        if voices.get(language):
+            continue
+        found = next((c.id for c in infos if c.kind == "voice" and c.state == "installed" and language in c.languages), None)
+        if found is not None:
+            out[language] = found
+    return out
+

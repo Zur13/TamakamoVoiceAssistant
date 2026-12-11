@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from tamakamo.contracts.components import ComponentInfo, PlanInfo
-from tamakamo.core.languages import language_scripts
+from tamakamo.core.languages import language_scripts, voices_to_assign
 from tamakamo.core.paths import is_latin_path
 from tamakamo.ui.api import UiApi, _bad, _field
 from tamakamo.ui.server import ApiRequest, ApiResponse, Route
@@ -250,6 +250,10 @@ class CatalogApi:
             changes["languages.script_voices"] = script_voices
         if not changes:
             return _bad("nothing")
+        chosen = dict(changes.get("output.voices", get("output.voices", {}) or {}))
+        assigned = voices_to_assign(self._admin().components(), output, chosen)
+        if assigned:  # LNG-6: an added output language takes an installed voice at once
+            changes["output.voices"] = {**chosen, **assigned}
         users: list[tuple[str, str]] = []
         for kind in ("data", "output"):
             before = list(get(f"languages.{kind}", []) or [])

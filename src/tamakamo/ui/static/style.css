@@ -322,6 +322,7 @@ button.small { white-space: nowrap; }
 .findings li { padding: 0.35rem 0.65rem; border-radius: 8px; font-size: 0.88rem; }
 .findings li.error { color: #ffb3bf; background: rgba(255, 93, 115, 0.12); border: 1px solid rgba(255, 93, 115, 0.4); }
 .findings li.warning { color: #ffd76a; background: var(--warn-bg); border: 1px solid rgba(242, 193, 78, 0.4); }
+.findings li.good { color: #8ff0c4; background: rgba(46, 204, 138, 0.1); border: 1px solid rgba(46, 204, 138, 0.35); }
 .draft { border: 1px solid var(--line); border-radius: 12px; padding: 0.6rem 0.8rem; margin-top: 0.6rem; }
 
 /* --- setup wizard --------------------------------------------------------------------------------------- */

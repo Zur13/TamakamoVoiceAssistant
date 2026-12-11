@@ -98,6 +98,14 @@ def test_listing_counts_and_readiness(editor: CommandsEditorService) -> None:
     assert {c["record"]["id"]: c["single_word"] for c in listing["commands"]}["echo"] == ["echo"]
 
 
+def test_a_draft_says_what_it_lacks_before_it_is_saved(editor: CommandsEditorService) -> None:
+    """CMD-7 in the editor and the Translate wizard: the same readiness as the saved list."""
+    assert editor.ready(weather()) == "no_provider"  # an LLM command without a model
+    assert editor.ready(weather(phrases={})) == "no_phrases"
+    assert editor.ready(weather(action={"type": "core.echo", "params": {}}, data={"mode": "required", "language": "@primary"})) is None
+    assert editor.ready(weather(data={"mode": "required", "language": "none"})) is None  # errors are check's business
+
+
 def test_a_new_command_saves_and_reloads_the_phrases(editor: CommandsEditorService, recording_bus) -> None:  # type: ignore[no-untyped-def]
     result = editor.save(weather(), None)
     assert result.ok and result.command_id == "weather"

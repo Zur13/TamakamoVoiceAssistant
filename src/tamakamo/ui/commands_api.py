@@ -103,7 +103,7 @@ class CommandsApi:
         if record is None:
             return _bad("record")
         errors, findings = self._editor().check(record)
-        return ApiResponse(body={"errors": errors, "findings": [asdict(f) for f in findings]})
+        return ApiResponse(body={"errors": errors, "findings": [asdict(f) for f in findings], "ready": self._editor().ready(record)})
 
     def save(self, request: ApiRequest) -> ApiResponse:
         record = self._record(request)
@@ -119,7 +119,11 @@ class CommandsApi:
             if refused is not None:
                 return refused
             result = self._editor().save(record, original or None, allow_many=True)
-        return ApiResponse(200 if result.ok else 422, _result(result))
+        body = _result(result)
+        if result.ok:  # CMD-7: saved, but maybe not ready; the page says what is missing
+            body["ready"] = next((c["ready"] for c in self._editor().listing()["commands"]
+                                  if c["record"].get("id") == result.command_id), None)  # fmt: skip
+        return ApiResponse(200 if result.ok else 422, body)
 
     def set_enabled(self, request: ApiRequest) -> ApiResponse:
         enabled = _field(request, "enabled", bool)
@@ -181,5 +185,6 @@ class CommandsApi:
         out = []
         for draft in drafts:
             errors, findings = self._editor().check(draft)
-            out.append({"record": draft, "errors": errors, "findings": [asdict(f) for f in findings]})
+            out.append({"record": draft, "errors": errors, "findings": [asdict(f) for f in findings],
+                        "ready": self._editor().ready(draft)})  # fmt: skip
         return ApiResponse(body={"drafts": out})

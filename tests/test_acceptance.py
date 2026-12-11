@@ -262,3 +262,51 @@ def test_ac10_built_ins_take_the_shipped_german_phrases_and_own_commands_wait_fo
     assert ready["weather"] != "no_phrases"
     drafts = running.call("POST", "/api/commands/translate/drafts", {"from": "it", "to": "de", "reverse": True, "explain": False})[1]["drafts"]
     assert [d["record"]["phrases"]["de"] for d in drafts] == [["übersetze aus dem italienischen"], ["übersetze ins italienische"]]
+
+
+# --- a missing voice is named before and after saving (CMD-7, LNG-6) -------------------------------------
+
+
+def test_a_command_without_a_voice_says_which_one_is_missing(running: Running) -> None:
+    """2026-12-11: a command answering in Russian without a Russian voice was "not ready" with no hint
+    which part was missing; no voice is installed in this test app."""
+    record = {"title": "Echo in Russian", "phrases": {"en": ["russian parrot"]}, "data": {"mode": "required", "language": "@primary"},
+              "action": {"type": "core.echo", "params": {}}, "output": {"language": "ru"}}  # fmt: skip
+    assert running.call("POST", "/api/commands/check", {"record": record})[1]["ready"] == "no_voice:ru"
+    saved = running.call("POST", "/api/commands/save", {"record": record, "original_id": None})[1]
+    assert saved["ok"] and saved["ready"] == "no_voice:ru"
+    ready = {c["record"]["id"]: c["ready"] for c in running.get("/api/commands")["commands"]}
+    assert ready["echo_in_russian"] == "no_voice:ru" and ready["echo"] == "no_voice:en"
+    drafts = running.call("POST", "/api/commands/translate/drafts", {"from": "it", "to": "en", "reverse": False, "explain": False})[1]
+    assert drafts["drafts"][0]["ready"] == "no_provider"  # the language model comes first
+
+
+def test_the_app_assigns_an_installed_voice_to_an_output_language_without_one(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from test_ui_catalog import info
+
+    from tamakamo.app import wiring
+
+    class Admin:
+        def __init__(self, components: object) -> None:
+            pass
+
+        def components(self) -> list:  # type: ignore[type-arg]
+            return [info("piper-en", "voice", ("en",), state="installed"), info("piper-ru", "voice", ("ru",), state="installed")]
+
+    class Settings:
+        data = {"languages.output": ["ru", "en"], "output.voices": {"en": "piper-en"}}
+
+        def get(self, key: str, default: Any = None) -> Any:
+            return self.data.get(key, default)
+
+        def update(self, changes: dict[str, Any]) -> list[Any]:
+            self.data.update(changes)
+            return []
+
+    monkeypatch.setattr(wiring, "ComponentsAdminService", Admin)
+    app = App.__new__(App)
+    app.settings = Settings()  # type: ignore[assignment]
+    app.components = None  # type: ignore[assignment]
+    app._assign_voices()
+    assert app.settings.data["output.voices"] == {"en": "piper-en", "ru": "piper-ru"}  # type: ignore[attr-defined]
+

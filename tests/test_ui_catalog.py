@@ -232,3 +232,48 @@ def test_a_command_model_found_outside_the_catalog_is_offered(rig: Rig) -> None:
     assert [(o["code"], o["installed"], o["verified"]) for o in options] == [("ru", True, False), ("xx", True, False)]
     assert rig.call("PUT", "/api/languages", {"command": "ru"})[0] == 200
     assert catalog_api  # the module under test
+
+
+# --- voices for output languages (LNG-6) ----------------------------------------------------------------
+
+
+def test_an_output_language_takes_the_first_installed_voice() -> None:
+    from tamakamo.core.languages import voices_to_assign
+
+    infos = [info("piper-en", "voice", ("en",), state="installed"), info("piper-ru-a", "voice", ("ru",)),
+             info("piper-ru-b", "voice", ("ru",), state="installed"), info("piper-ru-c", "voice", ("ru",), state="installed"),
+             info("vosk-ru", "command_recognizer", ("ru",), state="installed")]  # fmt: skip
+    assert voices_to_assign(infos, ["en", "ru", "it"], {"en": "piper-en"}) == {"ru": "piper-ru-b"}
+    assert voices_to_assign(infos, ["en", "ru"], {"en": "piper-en", "ru": "piper-ru-a"}) == {}  # a choice stays
+    assert voices_to_assign(infos, ["it"], {}) == {}  # nothing installed: a missing component instead
+
+
+def test_adding_an_output_language_assigns_its_installed_voice_at_once(tmp_path: Path) -> None:
+    """2026-12-11: Russian was an output language with its voice installed but not chosen; the page
+    showed the voice as chosen and every Russian answer was "not ready"."""
+
+    class Admin:
+        def components(self) -> list[ComponentInfo]:
+            return [info("piper-en", "voice", ("en",), state="installed"), info("piper-ru", "voice", ("ru",), state="installed"),
+                    info("vosk-en", "command_recognizer", ("en",), state="installed")]  # fmt: skip
+
+        def models_dir(self) -> str:
+            return ""
+
+    bus = EventBus(SessionClock())
+    settings = FakeSettings()
+    settings.data.update({"languages.command": "en", "languages.data": ["en"], "languages.output": ["en"],
+                          "output.voices": {"en": "piper-en"}, "languages.script_voices": {}})  # fmt: skip
+    backends = UiBackends(bus=bus, settings=settings, update_settings=settings.update,  # type: ignore[arg-type]
+                          strings=lambda lang: {}, text=lambda key, lang: key, app_state=lambda: "idle",
+                          missing=lambda: [], components=Admin())  # fmt: skip
+    api = UiApi(backends)
+    server = UiServer(all_routes(api), PageHub(bus, api).serve, port=0)
+    server.start()
+    try:
+        page = Rig(server, settings, None, None)  # type: ignore[arg-type]
+        body = page.call("PUT", "/api/languages", {"output": ["en", "ru"]})[1]
+        assert settings.data["output.voices"] == {"en": "piper-en", "ru": "piper-ru"} and body["voices"]["ru"] == "piper-ru"
+    finally:
+        server.stop()
+        bus.close()
