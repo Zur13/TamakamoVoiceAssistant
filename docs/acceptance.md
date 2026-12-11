@@ -45,8 +45,8 @@ check examples, the autostart checkbox, Question as the default request type, th
 | AC-16 Translation with explanation | `test_voice_loop_llm.py::test_translation_with_explanation_…`: two voices, no tags in output or history | With LM Studio: "translate into russian" with explanation |
 | AC-20 Background script | `test_voice_loop.py`: the request ends at the start, a new command and stop leave it running, a deferred `script_failed`, exit ends it; `test_ui.py`: running tasks and their Stop button | A script that plays music: the main screen lists it, its Stop ends it, the exit confirmation names it |
 | AC-21 Already running | `test_voice_loop.py::test_if_running_refuse_and_restart` | Start the same script command twice with each setting |
-| V7 Vocabulary, six languages | `test_vocabulary.py` | en and ru passed on 2026-12-11. de, it, es and fr need their Vosk models: `tools/dev_models.py` now lists them (about 170 MB from alphacephei.com) |
+| V7 Vocabulary, six languages | `test_vocabulary.py`; each model also refuses a made-up word, so a pass is real | All six passed on 2026-12-11: `vosk-small-en-us-0.15`, `vosk-small-ru`, `vosk-small-de-0.15`, `vosk-small-it-0.22`, `vosk-small-es-0.42`, `vosk-small-fr-0.22` (from `tools/dev_models.py`) |
 
 The built-in sets for German, Italian, Spanish and French (`builtin/*.yaml`) and their standard responses
-(`responses/*.yaml`) pass the structure and phrase-rule tests; their words have not yet been checked
-against the models' vocabularies (V7), so a phrase may still need a different word.
+(`responses/*.yaml`) pass the structure and phrase-rule tests, and every word of the sets is in its
+command model's vocabulary (V7). How well the phrases are recognised when spoken is a live check.
