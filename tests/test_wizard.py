@@ -131,3 +131,12 @@ def test_the_spoken_check_sees_stages_but_never_text(rig: Rig) -> None:
     assert [m["kind"] for m in seen] == ["received", "done", "spoken", "received", "error"]
     assert seen[3]["data"] is False and seen[3]["data_error"] == "timeout" and seen[4]["code"] == "llm_unavailable"
     assert "my secret words" not in json.dumps(seen)
+
+
+def test_the_spoken_check_examples_follow_the_first_data_language(rig: Rig) -> None:
+    """The data is recognised in the data language, so the example is in it, not in the interface language."""
+    assert rig.call("GET", "/api/wizard")[1]["examples"] == {"echo": "one two three", "question": "what is the capital of France"}
+    rig.backends.settings.data["languages.data"] = ["ru", "en"]  # type: ignore[attr-defined]
+    assert rig.call("GET", "/api/wizard")[1]["examples"]["echo"] == "раз два три"
+    rig.backends.settings.data["languages.data"] = ["xx"]  # type: ignore[attr-defined]
+    assert rig.call("GET", "/api/wizard")[1]["examples"]["echo"] == "one two three"  # English when none ships

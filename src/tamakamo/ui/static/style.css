@@ -354,3 +354,10 @@ body.wizard .wizard-hide { display: none; }
 .stages li.failed { color: #ff9aaa; border-color: rgba(255, 93, 115, 0.6); background: rgba(255, 93, 115, 0.1); }
 .hints .row { justify-content: flex-start; }
 #setup-notice .nav-button { padding: 0.35rem 0.9rem; font-size: 0.95rem; }
+
+/* Sections always in the right column, the navigation spans the left, whatever their order in the page. */
+.settings > .side-nav { grid-column: 1; grid-row: 1 / span 2; }
+.settings > .settings-page, .settings > .wizard-bar { grid-column: 2; }
+@media (max-width: 760px) {
+  .settings > .side-nav, .settings > .settings-page, .settings > .wizard-bar { grid-column: 1; grid-row: auto; }
+}

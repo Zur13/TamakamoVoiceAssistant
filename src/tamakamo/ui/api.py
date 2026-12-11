@@ -81,6 +81,9 @@ class UiBackends:
     wizard: Any = None
     """``WizardProgress`` (``core.wizard``)."""
     pipeline_capabilities: tuple[str, ...] = ("wake_samples", "closed_command_list", "data_recording")
+    local_languages: Callable[[str], list[str]] = lambda kind: []
+    """Languages whose model of this kind the app finds installed, also outside the catalog (a model
+    folder given at start in development); offered like catalog languages."""
     shipped_sets: Callable[[], dict[str, list[str]]] = lambda: {"commands": [], "responses": []}
     """Languages with shipped built-in phrases and with shipped responses (FRS-4, LNG-12)."""
 

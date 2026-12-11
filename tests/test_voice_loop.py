@@ -40,7 +40,7 @@ def test_echo_speaks_and_records(loop: Loop) -> None:
     assert loop.player.texts() == ["sound check one two.", "Second sentence"]
     entry = loop.entry(rid)
     assert entry.status == "done" and entry.complete is True
-    assert "".join(s.text for s in entry.answer.segments) == "sound check one two.Second sentence"
+    assert "".join(s.text for s in entry.answer.segments) == "sound check one two. Second sentence"
     seq = topics(loop, rid)
     assert seq.index("output.resume") < seq.index("result.say") < seq.index("result.done") < seq.index("request.finished")
     assert seq.count("request.finished") == 1

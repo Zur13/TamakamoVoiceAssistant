@@ -318,7 +318,7 @@ def test_the_server_binds_loopback_only_and_exclusively(rig: Rig) -> None:
     with pytest.raises(OSError):
         other.bind(("127.0.0.1", rig.server.port))
     other.close()
-    second = UiServer([], lambda ws: None, port=rig.server.port, ports_to_try=3)
+    second = UiServer([], lambda ws: None, port=rig.server.port, ports_to_try=20)  # as the app; nearby ports may be busy
     second.start()
     try:
         assert second.port != rig.server.port  # the next free port
@@ -546,6 +546,8 @@ def test_page_element_ids_are_unique() -> None:
     from pathlib import Path
 
     static = Path(__file__).resolve().parents[1] / "src" / "tamakamo" / "ui" / "static"
-    for page in ("index.html", "settings.html"):
+    for page, script in (("index.html", "main.js"), ("settings.html", "settings.js")):
         ids = re.findall(r'\bid="([^"]+)"', (static / page).read_text(encoding="utf-8"))
         assert sorted({i for i in ids if ids.count(i) > 1}) == [], page
+        used = set(re.findall(r'\$\("([a-z0-9-]+)"\)', (static / script).read_text(encoding="utf-8")))
+        assert sorted(used - set(ids)) == [], f"{script} looks for elements {page} does not have"

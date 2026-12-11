@@ -99,6 +99,9 @@ class VoiceInput:
         if paused:
             self._pipeline.stop("pause")
             self._source.close()
+            # The pipeline announces a pause only when it ends an open intake; while waiting for the wake
+            # phrase it stops silently, so the pause is announced here (tray, main screen; RUN-1, RUN-2).
+            self._bus.publish(InputState("idle", self.mic, True))  # type: ignore[arg-type]
         else:
             self._source.open()
             self._echo.reset()

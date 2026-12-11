@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2026 Tamakamo Voice Assistant contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# What to say after the command in the wizard's spoken check (FRS-9), in the first data language: the
+# data is recognised in that language, whatever the interface language is. A language is added by data.
+version: 1
+examples:
+  en: {echo: "one two three", question: "what is the capital of France"}
+  ru: {echo: "раз два три", question: "какая столица Франции"}
+  de: {echo: "eins zwei drei", question: "was ist die Hauptstadt von Frankreich"}
+  it: {echo: "uno due tre", question: "qual è la capitale della Francia"}
+  es: {echo: "uno dos tres", question: "cuál es la capital de Francia"}
+  fr: {echo: "un deux trois", question: "quelle est la capitale de la France"}

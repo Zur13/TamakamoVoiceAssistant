@@ -176,8 +176,16 @@ class CatalogApi:
             return [{"code": code, "name": self._name(code), "verified": any(c.verified for c in cs),
                      "installed": any(c.state == "installed" for c in cs)} for code, cs in sorted(found.items())]  # fmt: skip
 
+        command = collect(lambda c: c.kind == "command_recognizer" and c.grammar)
+        local = set(self.b.local_languages("command_recognizer"))
+        for option in command:
+            option["installed"] = option["installed"] or option["code"] in local
+        known = {o["code"] for o in command}
+        for code in sorted(local - known):  # installed outside the catalog (development): offered, not verified
+            command.append({"code": code, "name": self._name(code), "verified": False, "installed": True})
+        command.sort(key=lambda o: o["code"])
         return {
-            "command": collect(lambda c: c.kind == "command_recognizer" and c.grammar),
+            "command": command,
             "data": collect(lambda c: c.kind == "data_recognizer"),
             "output": collect(lambda c: c.kind == "voice"),
         }

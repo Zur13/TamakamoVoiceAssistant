@@ -56,9 +56,9 @@
       </div>
       <div class="field wizard-hide">
         <div class="label" data-i18n="ui.general.autostart"></div>
-        <p id="autostart-state" class="state-text"></p>
+        <label class="check" id="autostart-label" hidden><input type="checkbox" id="autostart-check"> <span data-i18n="ui.finish.autostart_on"></span></label>
+        <p id="autostart-state" class="hint"></p>
         <div class="controls">
-          <button type="button" id="autostart-toggle" hidden></button>
           <button type="button" id="autostart-windows" class="secondary" hidden data-i18n="ui.autostart.open_windows"></button>
         </div>
       </div>
@@ -236,8 +236,8 @@
       <ul class="rows hints" id="finish-hints"></ul>
       <div class="field">
         <div class="label" data-i18n="ui.general.autostart"></div>
-        <p id="finish-autostart-state" class="state-text"></p>
-        <div class="controls"><button type="button" id="finish-autostart" hidden data-i18n="ui.finish.autostart_on"></button></div>
+        <label class="check" id="finish-autostart-label" hidden><input type="checkbox" id="finish-autostart"> <span data-i18n="ui.finish.autostart_on"></span></label>
+        <p id="finish-autostart-state" class="hint"></p>
       </div>
       <div class="field">
         <div class="label" data-i18n="ui.page.history"></div>
@@ -246,12 +246,6 @@
       </div>
     </section>
 
-    <div class="wizard-bar" id="wizard-bar" hidden>
-      <button type="button" id="wizard-back" class="secondary" data-i18n="ui.wizard.back"></button>
-      <span id="wizard-blocked" class="hint grow"></span>
-      <button type="button" id="wizard-skip" class="secondary" hidden data-i18n="ui.wizard.skip"></button>
-      <button type="button" id="wizard-next" data-i18n="ui.wizard.next"></button>
-    </div>
 
     <!-- LLM (LLM-1 ... LLM-6, LLM-12) -->
     <section id="llm" class="panel settings-page" hidden>
@@ -387,6 +381,13 @@
       <div id="about-models"></div>
       <details id="about-speexdsp" hidden><summary data-i18n="ui.about.speexdsp"></summary><pre></pre></details>
     </section>
+
+    <div class="wizard-bar" id="wizard-bar" hidden>
+      <button type="button" id="wizard-back" class="secondary" data-i18n="ui.wizard.back"></button>
+      <span id="wizard-blocked" class="hint grow"></span>
+      <button type="button" id="wizard-skip" class="secondary" hidden data-i18n="ui.wizard.skip"></button>
+      <button type="button" id="wizard-next" data-i18n="ui.wizard.next"></button>
+    </div>
   </main>
 
   <dialog id="command-dialog" class="wide">

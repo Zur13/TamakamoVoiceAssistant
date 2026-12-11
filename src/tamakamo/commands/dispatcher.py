@@ -89,6 +89,7 @@ class _Req:
     stage: RequestStage = "working"
     segmenter: Segmenter = field(default_factory=Segmenter)
     segments: list[Segment] = field(default_factory=list)
+    history_sentence: int | None = None  # the sentence the latest history segment belongs to
     sentence: list[str] = field(default_factory=list)
     complete: bool = False
     result_closed: bool = False
@@ -513,6 +514,11 @@ class Dispatcher(TaskListener):
         if not parts:
             return
         for part in parts:
+            if req.segments and part.sentence_id != req.history_sentence and not req.segments[-1].text.endswith((" ", "\n")):
+                # The segmenter drops the space between sentences (speech needs none); history keeps it, or
+                # the chat, the export and the model's context would read "Paris.It's".
+                req.segments[-1] = replace(req.segments[-1], text=req.segments[-1].text + " ")
+            req.history_sentence = part.sentence_id
             _append_segment(req.segments, part.language, part.text)
             if req.speak and not req.muted:
                 self._bus.publish(

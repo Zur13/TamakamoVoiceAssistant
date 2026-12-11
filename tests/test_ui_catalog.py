@@ -219,3 +219,16 @@ def test_a_new_command_language_gives_builtins_their_shipped_phrases(tmp_path: P
     echo = commands.current.get("echo")
     assert echo.phrases["en"] == ("echo", "sound check") and echo.phrases["ru"]
     assert not commands.add_builtin_phrases(russian, "ru")  # nothing left to add
+
+
+def test_a_command_model_found_outside_the_catalog_is_offered(rig: Rig) -> None:
+    """Development: a model folder given at start (--prototype-models) serves a language the catalog lacks."""
+    rig.server  # the rig's backends are reached through the API object below
+    from tamakamo.ui import catalog_api
+
+    api = next(r[2].__self__ for r in rig.server._router._routes if r[0] == "GET" and r[1].pattern == "^/api/languages$")
+    api.b.local_languages = lambda kind: ["ru", "xx"] if kind == "command_recognizer" else []
+    options = rig.call("GET", "/api/languages")[1]["options"]["command"]
+    assert [(o["code"], o["installed"], o["verified"]) for o in options] == [("ru", True, False), ("xx", True, False)]
+    assert rig.call("PUT", "/api/languages", {"command": "ru"})[0] == 200
+    assert catalog_api  # the module under test

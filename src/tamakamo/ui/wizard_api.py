@@ -8,13 +8,15 @@ microphone or lack of disk space blocks the system step (FRS-2), and the wake ph
 once listening runs (FRS-7). The language model step can be skipped (FRS-6, FRS-13).
 """
 
+from pathlib import Path
 
-
+from tamakamo.core.files import FileError, load_yaml_file
 from tamakamo.core.wizard import STEPS, WizardProgress, steps_for
 from tamakamo.ui.api import UiApi, _bad, _field
 from tamakamo.ui.server import ApiRequest, ApiResponse, Route
 
 BLOCKING_ITEMS = ("disk", "microphone_permission", "microphone")
+EXAMPLES_FILE = Path(__file__).with_name("check_examples.yaml")
 SKIPPABLE = ("llm",)
 
 
@@ -50,11 +52,21 @@ class WizardApi:
             blocked["wake"] = "no_samples"
         return blocked
 
+    def _examples(self) -> dict[str, str]:
+        """The spoken check's data in the first data language (English when it has none)."""
+        try:
+            examples = (load_yaml_file(EXAMPLES_FILE).data or {}).get("examples") or {}
+        except (FileError, OSError):
+            examples = {}
+        language = (self.b.settings.get("languages.data", ["en"]) or ["en"])[0]
+        return dict(examples.get(language) or examples.get("en") or {"echo": "one two three", "question": "what time is it"})
+
     def state(self, _: ApiRequest) -> ApiResponse:
         data = self._progress().state()
         return ApiResponse(body={
             "steps": steps_for(tuple(self.b.pipeline_capabilities)), "completed": data["completed"], "done": data["done"],
             "blocked": self._blocked(), "skippable": list(SKIPPABLE), "listening": self.b.input is not None,
+            "examples": self._examples(),
         })  # fmt: skip
 
     def mark(self, request: ApiRequest) -> ApiResponse:

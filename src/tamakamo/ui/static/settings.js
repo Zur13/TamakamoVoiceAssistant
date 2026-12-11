@@ -45,17 +45,15 @@
   async function loadAutostart() {
     const state = await api("GET", "/api/autostart");
     const text = $("autostart-state");
-    const toggle = $("autostart-toggle");
     const windows = $("autostart-windows");
+    $("autostart-label").hidden = !state.available;
+    $("autostart-check").checked = !!state.enabled;
     if (!state.available) {
       text.textContent = t("ui.autostart.unavailable");
-      toggle.hidden = windows.hidden = true;
+      windows.hidden = true;
       return;
     }
     text.textContent = state.enabled ? t("ui.autostart.on") : t(state.reason ? "ui.autostart.reason." + state.reason : "ui.autostart.off");
-    toggle.hidden = false;
-    toggle.textContent = t(state.enabled ? "ui.autostart.turn_off" : "ui.autostart.turn_on");
-    toggle.dataset.enabled = state.enabled ? "1" : "";
     windows.hidden = state.reason !== "disabled_by_user";
   }
 
@@ -1098,8 +1096,9 @@
       const c = cmds.commands.find((x) => x.record.id === id);
       return c ? (((c.record.phrases || {})[cmds.language] || [])[0] || id) : id;
     };
-    $("check-echo").querySelector(".say").textContent = t("ui.check.say_echo", { wake: wake.phrase, command: phrase("echo") });
-    $("check-llm").querySelector(".say").textContent = t("ui.check.say_llm", { wake: wake.phrase, command: phrase("question") });
+    const examples = (wizard && wizard.examples) || (await api("GET", "/api/wizard")).examples;
+    $("check-echo").querySelector(".say").textContent = t("ui.check.say", { wake: wake.phrase, command: phrase("echo"), data: examples.echo });
+    $("check-llm").querySelector(".say").textContent = t("ui.check.say", { wake: wake.phrase, command: phrase("question"), data: examples.question });
     for (const kind of ["echo", "llm"]) if (!checks[kind]) resetCheck(kind);
     stageList($("check-echo"), checks.echo.states);
     stageList($("check-llm"), checks.llm.states);
@@ -1161,10 +1160,10 @@
     const hints = ["tray", "main", "hotkeys", "cues", "own_voice", "other_apps", "loud", "not_heard"];
     $("finish-hints").replaceChildren(...hints.map((h) => el("li", { class: "row", text: t("ui.finish.hint." + h, { keys }) })));
     $("finish-history-disk").checked = history.save_to_disk;
-    const button = $("finish-autostart");
+    $("finish-autostart-label").hidden = !autostart.available;
+    $("finish-autostart").checked = !!autostart.enabled;
     $("finish-autostart-state").textContent = !autostart.available ? t("ui.autostart.unavailable")
-      : autostart.enabled ? t("ui.autostart.on") : t("ui.finish.autostart_offer");
-    button.hidden = !autostart.available || autostart.enabled;
+      : autostart.enabled ? t("ui.autostart.on") : autostart.reason ? t("ui.autostart.reason." + autostart.reason) : "";
   }
 
   // --- sections ------------------------------------------------------------------------------------
@@ -1186,8 +1185,8 @@
 
   Tk.start(async () => {
     $("ui-language").addEventListener("change", (e) => setLanguage(e.target.value).catch(Tk.showError));
-    $("autostart-toggle").addEventListener("click", (e) =>
-      api("PUT", "/api/autostart", { enabled: !e.target.dataset.enabled }).then(loadAutostart).catch(Tk.showError));
+    $("autostart-check").addEventListener("change", (e) =>
+      api("PUT", "/api/autostart", { enabled: e.target.checked }).then(loadAutostart).catch(Tk.showError));
     $("autostart-windows").addEventListener("click", () => api("POST", "/api/autostart/windows_settings").catch(Tk.showError));
     $("input-device").addEventListener("change", (e) => saveAudio({ input_device: e.target.value }).catch(Tk.showError));
     $("output-device").addEventListener("change", (e) => saveAudio({ output_device: e.target.value }).catch(Tk.showError));
@@ -1263,7 +1262,8 @@
     $("wizard-back").addEventListener("click", () => goStep(wizard.steps[Math.max(0, wizard.steps.indexOf(step) - 1)]).catch(Tk.showError));
     $("wizard-next").addEventListener("click", () => nextStep(false).catch(Tk.showError));
     $("wizard-skip").addEventListener("click", () => nextStep(true).catch(Tk.showError));
-    $("finish-autostart").addEventListener("click", () => api("PUT", "/api/autostart", { enabled: true }).then(loadFinish).catch(Tk.showError));
+    $("finish-autostart").addEventListener("change", (e) =>
+      api("PUT", "/api/autostart", { enabled: e.target.checked }).then(loadFinish).catch(Tk.showError));
     $("finish-history-disk").addEventListener("change", async (e) => {
       const h = await api("GET", "/api/history/settings");
       await api("PUT", "/api/history/settings", { enabled: h.enabled, save_to_disk: e.target.checked, max_entries: h.max_entries });

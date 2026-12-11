@@ -364,7 +364,7 @@ class App:
             save_user_sound=lambda name, data: pages.save_user_sound(self, name, data),
             components=ComponentsAdminService(self.components), commands_using=self.commands_file.using_language,
             disable_commands=self._disable_commands, commands_editor=self._commands_editor(),
-            wizard=self.wizard, shipped_sets=self._shipped_sets,
+            wizard=self.wizard, shipped_sets=self._shipped_sets, local_languages=self._local_languages,
         )  # fmt: skip
         api = UiApi(backends)
         self.ui_api = api
@@ -580,6 +580,12 @@ class App:
             builtin_set=self._builtin_set, readiness=self._readiness, vocabulary=checker.check,
             title=lambda key, values: self.locales.text(key, self.ui_language(), **values), language_name=name,
         )  # fmt: skip
+
+    def _local_languages(self, kind: str) -> list[str]:
+        """Languages whose ``kind`` model the locator finds, catalog or not (``--prototype-models``)."""
+        from tamakamo.core.languages import known_languages
+
+        return [code for code in known_languages() if self.models(kind, code)]
 
     def _shipped_sets(self) -> dict[str, list[str]]:
         """FRS-4: languages with shipped built-in phrases and with shipped responses."""

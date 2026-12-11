@@ -255,7 +255,8 @@
     const select = $("text-command");
     const current = select.value;
     select.replaceChildren(...commands.map((c) => el("option", { value: c.id, text: c.title })));
-    if (current) select.value = current;
+    // a typed request is most often a question; Echo is mainly a microphone test
+    select.value = current || (commands.some((c) => c.id === "question") ? "question" : commands[0]?.id || "");
   }
 
   // --- start -------------------------------------------------------------------------------------
