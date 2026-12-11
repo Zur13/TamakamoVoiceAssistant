@@ -30,6 +30,15 @@ def sample_json(sample: WakeSample) -> dict[str, Any]:
     return {"id": sample.id, "created": sample.created, "seconds": sample.seconds}
 
 
+WASAPI = "Windows WASAPI"
+
+
+def _device_name(value: Any) -> str:
+    """``audio.input_device`` / ``audio.output_device`` as the page shows it: ``auto`` or the endpoint name."""
+    if isinstance(value, Mapping):
+        return str(value.get("name") or "auto")
+    return str(value) if isinstance(value, str) and value else "auto"
+
 class SettingsApi:
     def __init__(self, api: UiApi) -> None:
         self.api = api
@@ -142,6 +151,7 @@ class SettingsApi:
 
     def audio(self, _: ApiRequest) -> ApiResponse:
         get = self.b.settings.get
+        chosen = lambda key: _device_name(get(key, "auto"))  # noqa: E731
         devices = self.b.audio_devices()
         inputs = [d.name for d in devices if d.kind == "input"]
         outputs = [d.name for d in devices if d.kind == "output"]
@@ -149,9 +159,9 @@ class SettingsApi:
         in_name = (current["input"] or {}).get("name") or ""
         echo = self.b.input.echo_status() if self.b.input is not None else None
         return ApiResponse(body={
-            "input": {"setting": get("audio.input_device", "auto"), "devices": inputs, "current": current["input"],
+            "input": {"setting": chosen("audio.input_device"), "devices": inputs, "current": current["input"],
                       "bluetooth": bool(BLUETOOTH_HINTS.search(in_name)), "capture_mode": "shared"},
-            "output": {"setting": get("audio.output_device", "auto"), "devices": outputs, "current": current["output"]},
+            "output": {"setting": chosen("audio.output_device"), "devices": outputs, "current": current["output"]},
             "echo": asdict(echo) if echo is not None else {"setting": get("audio.echo_canceller", "speex"),
                                                            "active": False, "failed": False, "delay_ms": 0.0},
             "other_apps": {"mode": get("audio.other_apps.mode", "duck"),
@@ -166,9 +176,12 @@ class SettingsApi:
         for key, kind in (("input_device", "input"), ("output_device", "output")):
             if key in body:
                 value = body[key]
-                if not isinstance(value, str) or (value != "auto" and value not in {d.name for d in devices if d.kind == kind}):
-                    return _bad(key)
-                changes[f"audio.{key}"] = value
+                stored = _device_name(self.b.settings.get(f"audio.{key}", "auto"))
+                listed = {d.name for d in devices if d.kind == kind}
+                if not isinstance(value, str) or (value != "auto" and value not in listed and value != stored):
+                    return _bad(key)  # a listed endpoint, or the chosen one while it is unplugged
+                # FRS-3: "auto" or the full WASAPI endpoint name, never a bare name (section 4.1)
+                changes[f"audio.{key}"] = "auto" if value == "auto" else {"name": value, "hostapi": WASAPI}
         if "echo_canceller" in body:
             if body["echo_canceller"] not in ("speex", "none"):
                 return _bad("echo_canceller")

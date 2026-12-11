@@ -217,13 +217,52 @@ def test_audio_page_lists_devices_and_changes_settings(rig: Rig) -> None:
     rig.input.device = lambda: __import__("tamakamo.contracts.common", fromlist=["DeviceStatus"]).DeviceStatus(  # type: ignore[method-assign]
         "Headset (WH Hands-Free AG Audio)", False)
     body = rig.call("PUT", "/api/audio", {"input_device": "Headset (WH Hands-Free AG Audio)"})[1]
-    assert rig.settings.data["audio.input_device"] == "Headset (WH Hands-Free AG Audio)" and body["input"]["bluetooth"] is True
+    assert rig.settings.data["audio.input_device"] == {"name": "Headset (WH Hands-Free AG Audio)", "hostapi": "Windows WASAPI"}
+    assert body["input"]["setting"] == "Headset (WH Hands-Free AG Audio)" and body["input"]["bluetooth"] is True
     rig.call("PUT", "/api/audio", {"echo_canceller": "none", "other_apps": {"mode": "pause", "duck_level": 0.35}})
     assert (rig.settings.data["audio.echo_canceller"], rig.settings.data["audio.other_apps.mode"]) == ("none", "pause")
     assert rig.settings.data["audio.other_apps.duck_level"] == 0.35
     assert rig.call("PUT", "/api/audio", {"other_apps": {"duck_level": 1.5}})[0] == 400
     assert rig.call("PUT", "/api/audio", {"echo_canceller": "webrtc"})[0] == 400
     assert rig.call("POST", "/api/audio/preview", {})[0] == 200 and rig.output.cues == ["chime"]
+
+
+def test_a_chosen_device_passes_the_real_settings_schema(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """FRS-3: a chosen endpoint is stored as {name, hostapi}, as the schema and the audio modules read it
+    (a bare name was refused as "invalid" on 2026-12-11; the stand-in settings had not checked it)."""
+    from tamakamo.core.settings import SettingsStore
+    from tamakamo.input.sources import WasapiSource
+    from tamakamo.output.player import _chosen_name
+
+    bus = EventBus(SessionClock())
+    store = SettingsStore(tmp_path / "settings.yaml", bus)
+    assert store.load() == []
+    devices = [AudioDeviceInfo("Speakers (Sound Blaster X4)", "output", False),
+               AudioDeviceInfo("Headphones (Bose Open Earbuds Ultra)", "output", True),
+               AudioDeviceInfo("Microphone Array (Intel)", "input", True)]  # fmt: skip
+    api = UiApi(UiBackends(bus=bus, settings=store, update_settings=store.update, strings=lambda lang: {},  # type: ignore[arg-type]
+                           text=lambda key, lang: key, app_state=lambda: "idle", missing=lambda: [],
+                           audio_devices=lambda: list(devices)))  # fmt: skip
+    server = UiServer(all_routes(api), PageHub(bus, api).serve, port=0)
+    server.start()
+    try:
+        rig = Rig(server, store, None, None, None, None)  # type: ignore[arg-type]
+        status, body, _ = rig.call("PUT", "/api/audio", {"output_device": "Speakers (Sound Blaster X4)"})
+        assert status == 200 and body["output"]["setting"] == "Speakers (Sound Blaster X4)"
+        assert store.get("audio.output_device") == {"name": "Speakers (Sound Blaster X4)", "hostapi": "Windows WASAPI"}
+        assert _chosen_name(store.get("audio.output_device")) == "Speakers (Sound Blaster X4)"  # the player follows it
+        assert rig.call("PUT", "/api/audio", {"input_device": "Microphone Array (Intel)"})[0] == 200
+        source = WasapiSource.__new__(WasapiSource)
+        source._setting = lambda: store.get("audio.input_device")
+        assert source._wanted_name() == "Microphone Array (Intel)"  # the microphone follows it
+        del devices[0]  # unplugged: the page may keep it chosen
+        assert rig.call("PUT", "/api/audio", {"output_device": "Speakers (Sound Blaster X4)"})[0] == 200
+        assert rig.call("PUT", "/api/audio", {"output_device": "Other speakers"})[0] == 400
+        assert rig.call("PUT", "/api/audio", {"output_device": "auto"})[1]["output"]["setting"] == "auto"
+        assert store.get("audio.output_device") == "auto"
+    finally:
+        server.stop()
+        bus.close()
 
 
 # --- Hotkeys -----------------------------------------------------------------------------------------
