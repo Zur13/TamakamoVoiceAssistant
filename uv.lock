@@ -618,7 +618,7 @@ sdist = { url = "https://files.pythonhosted.org/packages/66/b7/4a1bc231e0681ebf3
 
 [[package]]
 name = "tamakamo"
-version = "0.1.0.dev0"
+version = "0.1.0a1"
 source = { editable = "." }
 dependencies = [
     { name = "comtypes" },

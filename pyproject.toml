@@ -1,13 +1,13 @@
 [project]
 name = "tamakamo"
-version = "0.1.0.dev0"
+version = "0.1.0a1"
 description = "Offline voice assistant for Windows 11: wake phrase, voice commands, local LLM and speech"
 readme = "README.md"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
 requires-python = ">=3.12,<3.13"
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
     "Environment :: Win32 (MS Windows)",
     "Operating System :: Microsoft :: Windows :: Windows 11",
     "Programming Language :: Python :: 3.12",
