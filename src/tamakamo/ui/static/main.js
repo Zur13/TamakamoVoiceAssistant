@@ -264,6 +264,7 @@
     const state = await api("GET", "/api/state");
     Object.assign(view, { state: state.state, paused: state.paused, configured: state.configured,
       missing: state.missing, devices: state.devices });
+    $("setup-notice").hidden = state.wizard_done !== false; // FRS-1: resume the unfinished wizard
     renderStatus();
     renderDevices();
     await loadCommands(state.text_input);

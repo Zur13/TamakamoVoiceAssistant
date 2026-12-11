@@ -40,7 +40,7 @@ MAX_BODY = 2 * 1024 * 1024
 DRAIN_LIMIT = 1024 * 1024  # a refused body is still read (up to this), or Windows resets the connection
 TOKEN_HEADER = "X-Tamakamo-Token"
 CONFIRM_HEADER = "X-Tamakamo-Confirm"
-PAGES = {"/": "index.html", "/settings": "settings.html"}
+PAGES = {"/": "index.html", "/settings": "settings.html", "/wizard": "settings.html"}
 PUBLIC_API = {("GET", "/api/locales")}
 """Interface strings only: a page opened without the token can still say, in the interface language,
 where to open it from."""

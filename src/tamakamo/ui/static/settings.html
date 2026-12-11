@@ -26,6 +26,10 @@
   <p id="no-token" class="notice" hidden data-i18n="ui.no_token"></p>
 
   <main class="settings">
+    <nav class="side-nav panel wizard-steps" id="wizard-nav" hidden data-i18n-label="ui.wizard.title">
+      <div class="wizard-heading" data-i18n="ui.wizard.title"></div>
+      <ol id="wizard-steps"></ol>
+    </nav>
     <nav class="side-nav panel" id="side-nav" data-i18n-label="ui.settings.title">
       <a href="#general" data-section="general"><span class="i i-gear" aria-hidden="true"></span><span data-i18n="ui.page.general"></span></a>
       <a href="#audio" data-section="audio"><span class="i i-speaker" aria-hidden="true"></span><span data-i18n="ui.page.audio"></span></a>
@@ -50,7 +54,7 @@
         <select id="ui-language"></select>
         <span id="language-saved" class="saved" hidden data-i18n="ui.saved"></span>
       </div>
-      <div class="field">
+      <div class="field wizard-hide">
         <div class="label" data-i18n="ui.general.autostart"></div>
         <p id="autostart-state" class="state-text"></p>
         <div class="controls">
@@ -156,6 +160,7 @@
         <div id="script-voices"></div>
         <p class="hint" data-i18n="ui.languages.script_voices_hint"></p>
       </div>
+      <p id="lang-shipped" class="notice" hidden></p>
       <div class="field" id="lang-missing-field" hidden>
         <div class="label" data-i18n="ui.languages.missing"></div>
         <ul id="lang-missing" class="rows"></ul>
@@ -209,6 +214,44 @@
       </div>
       <p id="test-result" class="status-line" aria-live="polite"></p>
     </section>
+
+    <!-- Wizard: spoken check (FRS-9) -->
+    <section id="spoken-check" class="panel settings-page" hidden>
+      <h2><span class="i i-pulse" aria-hidden="true"></span><span data-i18n="ui.check.title"></span></h2>
+      <p class="hint" data-i18n="ui.check.hint"></p>
+      <p id="check-not-listening" class="notice" hidden data-i18n="ui.check.not_listening"></p>
+      <div class="check-card" id="check-echo">
+        <h3><span class="i i-wave" aria-hidden="true"></span><span data-i18n="ui.check.echo_title"></span></h3>
+        <p class="say"></p><ol class="stages"></ol><p class="status-line"></p>
+      </div>
+      <div class="check-card" id="check-llm">
+        <h3><span class="i i-sparkle" aria-hidden="true"></span><span data-i18n="ui.check.llm_title"></span></h3>
+        <p class="say"></p><ol class="stages"></ol><p class="status-line"></p>
+      </div>
+    </section>
+
+    <!-- Wizard: finish (FRS-10) -->
+    <section id="finish" class="panel settings-page" hidden>
+      <h2><span class="i i-sparkle" aria-hidden="true"></span><span data-i18n="ui.finish.title"></span></h2>
+      <ul class="rows hints" id="finish-hints"></ul>
+      <div class="field">
+        <div class="label" data-i18n="ui.general.autostart"></div>
+        <p id="finish-autostart-state" class="state-text"></p>
+        <div class="controls"><button type="button" id="finish-autostart" hidden data-i18n="ui.finish.autostart_on"></button></div>
+      </div>
+      <div class="field">
+        <div class="label" data-i18n="ui.page.history"></div>
+        <p class="notice" data-i18n="ui.history_settings.unencrypted"></p>
+        <label class="check"><input type="checkbox" id="finish-history-disk"> <span data-i18n="ui.history_settings.disk"></span></label>
+      </div>
+    </section>
+
+    <div class="wizard-bar" id="wizard-bar" hidden>
+      <button type="button" id="wizard-back" class="secondary" data-i18n="ui.wizard.back"></button>
+      <span id="wizard-blocked" class="hint grow"></span>
+      <button type="button" id="wizard-skip" class="secondary" hidden data-i18n="ui.wizard.skip"></button>
+      <button type="button" id="wizard-next" data-i18n="ui.wizard.next"></button>
+    </div>
 
     <!-- LLM (LLM-1 ... LLM-6, LLM-12) -->
     <section id="llm" class="panel settings-page" hidden>

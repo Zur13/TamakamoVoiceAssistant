@@ -69,6 +69,7 @@ from tamakamo.platform.process import JobProcessRunner
 from tamakamo.platform.system import WindowsSystemProbe
 from tamakamo.platform.tray import WindowsTray
 from tamakamo.app import pages
+from tamakamo.core.wizard import WizardProgress
 from tamakamo.commands.editor import CommandsEditorService
 from tamakamo.components.admin import ComponentsAdminService
 from tamakamo.input.phrases import VocabularyPhraseChecker
@@ -195,6 +196,7 @@ class App:
         self.tray: WindowsTray | None = None
         self.hotkeys: WindowsHotkeys | None = None
         self.exited = threading.Event()
+        self.wizard = WizardProgress(options.paths.wizard_file)
         self.ui_api: UiApi | None = None
         self._closers: list[Callable[[], None]] = []
         self._input_lock = threading.RLock()
@@ -362,6 +364,7 @@ class App:
             save_user_sound=lambda name, data: pages.save_user_sound(self, name, data),
             components=ComponentsAdminService(self.components), commands_using=self.commands_file.using_language,
             disable_commands=self._disable_commands, commands_editor=self._commands_editor(),
+            wizard=self.wizard, shipped_sets=self._shipped_sets,
         )  # fmt: skip
         api = UiApi(backends)
         self.ui_api = api
@@ -577,6 +580,12 @@ class App:
             builtin_set=self._builtin_set, readiness=self._readiness, vocabulary=checker.check,
             title=lambda key, values: self.locales.text(key, self.ui_language(), **values), language_name=name,
         )  # fmt: skip
+
+    def _shipped_sets(self) -> dict[str, list[str]]:
+        """FRS-4: languages with shipped built-in phrases and with shipped responses."""
+        folder = self.paths.builtin_dir
+        commands = sorted(p.stem for p in folder.glob("*.yaml")) if folder.is_dir() else []
+        return {"commands": commands, "responses": self.responses.languages()}
 
     def _disable_commands(self, command_ids: list[str]) -> None:
         if not self.commands_file.set_enabled(command_ids, False):

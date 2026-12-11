@@ -83,7 +83,9 @@ def _run(args: argparse.Namespace, argv: list[str]) -> int:
     _out(f"listening: {app.voice is not None}; LLM: {app.llm is not None}; type '!quit' to exit")
     if app.ui is not None:
         _out("main screen and settings: click the tray icon or use its menu")
-        if app.voice is None:
+        if not app.wizard.done:
+            app.open_page("/wizard")  # FRS-1: the setup wizard opens on the first start
+        elif app.voice is None:
             app.open_page("/")  # FRS-12: show what is missing
     app.bus.subscribe("console", {
         "app.state": lambda e: _out(f"[{e.state}]"),

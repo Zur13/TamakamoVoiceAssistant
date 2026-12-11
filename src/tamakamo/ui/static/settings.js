@@ -155,6 +155,7 @@
         ? t("ui.wake.saved", { seconds: r.speech_s.toFixed(1) })
         : t("ui.wake.refused." + r.reason);
       renderSamples(r.samples, true);
+      if (wizardMode) await refreshWizard();
     } catch (error) {
       status.textContent = "";
       Tk.showError(error);
@@ -409,6 +410,12 @@
       return el("div", { class: "range-row" }, el("span", { text: t("ui.languages.script." + script) }), select);
     }));
     $("script-voices-field").hidden = Object.keys(scripts).length === 0;
+    const notes = [];
+    if (!l.shipped.commands.includes(l.command)) notes.push(t("ui.languages.no_phrases", { language: l.names[l.command] || l.command }));
+    const noResponses = l.output.filter((c) => !l.shipped.responses.includes(c));
+    if (noResponses.length) notes.push(t("ui.languages.no_responses", { languages: noResponses.map((c) => l.names[c] || c).join(", ") }));
+    $("lang-shipped").hidden = notes.length === 0;
+    $("lang-shipped").textContent = notes.join(" ");
     $("lang-missing-field").hidden = l.missing.length === 0;
     $("lang-missing").replaceChildren(...l.missing.map((c) => el("li", { class: "row" },
       el("span", {}, el("span", { class: "lang-name", text: c.id }), el("span", { class: "hint", text: " · " + t("component.kind." + c.kind) })),
@@ -979,10 +986,191 @@
     speex.querySelector("pre").textContent = a.speexdsp || "";
   }
 
+  // --- setup wizard (FRS-1 ... FRS-11): the settings sections in a fixed order ----------------------
+
+  const wizardMode = location.pathname === "/wizard";
+  const STEP_SECTION = { interface: "general", system: "system", audio: "audio", languages: "languages", components: "components",
+    llm: "llm", wake: "wake", commands: "commands", check: "spoken-check", finish: "finish" };
+  let wizard = null;
+  let step = null;
+
+  function renderWizard() {
+    const list = $("wizard-steps");
+    const index = wizard.steps.indexOf(step);
+    const firstOpen = wizard.steps.find((s) => !wizard.completed.includes(s));
+    list.replaceChildren(...wizard.steps.map((s, i) => {
+      const done = wizard.completed.includes(s);
+      const reachable = done || s === firstOpen || i <= index;
+      const item = el("li", { class: [done ? "done" : "", s === step ? "current" : "", reachable && !done ? "reachable" : ""].join(" "),
+        text: t("ui.wizard.step." + s) });
+      if (reachable && s !== step) item.addEventListener("click", () => goStep(s));
+      return item;
+    }));
+    $("wizard-back").disabled = index <= 0;
+    $("wizard-skip").hidden = !wizard.skippable.includes(step);
+    $("wizard-next").textContent = t(step === "finish" ? "ui.wizard.finish" : "ui.wizard.next");
+    const reason = wizard.blocked[step];
+    $("wizard-blocked").textContent = reason ? t("ui.wizard.blocked." + reason) : "";
+    $("wizard-next").disabled = !!reason;
+    const heading = $(STEP_SECTION[step]).querySelector("h2 [data-i18n]");
+    if (heading) heading.textContent = t("ui.wizard.step." + step); // the step's own name in wizard mode
+  }
+
+  async function goStep(s) {
+    step = s;
+    renderWizard();
+    show(STEP_SECTION[s]);
+    window.scrollTo(0, 0);
+  }
+
+  async function nextStep(skip) {
+    if (step === "finish") {
+      await api("POST", "/api/wizard/finish");
+      location.href = Tk.link("/");
+      return;
+    }
+    try {
+      wizard = await api("PUT", "/api/wizard/step", { step, completed: true });
+    } catch (error) {
+      if (error.status === 409 && !skip) {
+        wizard.blocked[step] = (error.body && error.body.reason) || "blocked";
+        renderWizard();
+        return;
+      }
+      throw error;
+    }
+    const index = wizard.steps.indexOf(step);
+    await goStep(wizard.steps[Math.min(index + 1, wizard.steps.length - 1)]);
+  }
+
+  async function refreshWizard() {
+    wizard = await api("GET", "/api/wizard");
+    renderWizard();
+  }
+
+  async function startWizard() {
+    document.body.classList.add("wizard");
+    document.body.dataset.titleKey = "ui.wizard.title";
+    Tk.applyStrings(document);
+    $("wizard-nav").hidden = false;
+    $("wizard-bar").hidden = false;
+    wizard = await api("GET", "/api/wizard");
+    await goStep(wizard.steps.find((s) => !wizard.completed.includes(s)) || wizard.steps[0]);
+  }
+
+  // --- spoken check (FRS-9): wake phrase -> command -> data -> answer -> speech ------------------------
+
+  const STAGES = ["wake", "command", "data", "answer", "speech"];
+  const checks = { echo: null, llm: null };
+  let checkTarget = "echo";
+  let checkCommands = null;
+
+  function stageList(card, states) {
+    card.querySelector(".stages").replaceChildren(...STAGES.map((s) =>
+      el("li", { class: states[s] || "", text: t("ui.check.stage." + s) })));
+  }
+
+  function resetCheck(kind) {
+    checks[kind] = { request_id: null, states: {}, passed: checks[kind] ? checks[kind].passed : false };
+    const card = $("check-" + kind);
+    stageList(card, {});
+    card.querySelector(".status-line").textContent = "";
+  }
+
+  function checkStatus(kind, cls, text) {
+    const line = $("check-" + kind).querySelector(".status-line");
+    line.className = "status-line " + cls;
+    line.textContent = text;
+  }
+
+  function failStage(kind, stage, text) {
+    const c = checks[kind];
+    c.states[stage] = "failed";
+    stageList($("check-" + kind), c.states);
+    checkStatus(kind, "bad", t("ui.check.failed_at", { stage: t("ui.check.stage." + stage) }) + " " + text);
+  }
+
+  async function loadCheck() {
+    const [wake, cmds, state] = await Promise.all([api("GET", "/api/wake"), api("GET", "/api/commands"), api("GET", "/api/state")]);
+    checkCommands = cmds;
+    $("check-not-listening").hidden = state.configured;
+    const phrase = (id) => {
+      const c = cmds.commands.find((x) => x.record.id === id);
+      return c ? (((c.record.phrases || {})[cmds.language] || [])[0] || id) : id;
+    };
+    $("check-echo").querySelector(".say").textContent = t("ui.check.say_echo", { wake: wake.phrase, command: phrase("echo") });
+    $("check-llm").querySelector(".say").textContent = t("ui.check.say_llm", { wake: wake.phrase, command: phrase("question") });
+    for (const kind of ["echo", "llm"]) if (!checks[kind]) resetCheck(kind);
+    stageList($("check-echo"), checks.echo.states);
+    stageList($("check-llm"), checks.llm.states);
+    checkTarget = checks.echo.passed ? "llm" : "echo";
+  }
+
+  function commandType(id) {
+    const c = checkCommands && checkCommands.commands.find((x) => x.record.id === id);
+    return c ? (c.record.action || {}).type || "" : "";
+  }
+
+  function onCheckState(m) {
+    if (current !== "spoken-check" || m.state !== "command_window") return;
+    resetCheck(checkTarget);
+    const c = checks[checkTarget];
+    c.states.wake = "ok";
+    c.states.command = "active";
+    stageList($("check-" + checkTarget), c.states);
+    checkStatus(checkTarget, "active", t("ui.check.listening"));
+  }
+
+  function onCheckRequest(m) {
+    if (current !== "spoken-check") return;
+    const kind = checkTarget;
+    const c = checks[kind];
+    if (m.kind === "received") {
+      if (!c.states.wake) return; // not an attempt that started here
+      c.request_id = m.request_id;
+      if (m.aborted) return failStage(kind, "command", t("ui.check.aborted"));
+      if (!m.command_id) return failStage(kind, "command", t("ui.check.not_recognised"));
+      const wanted = kind === "echo" ? m.command_id === "echo" : commandType(m.command_id).startsWith("llm.");
+      if (!wanted) return failStage(kind, "command", t("ui.check.other_command", { command: m.command_id }));
+      c.states.command = "ok";
+      if (!m.data) return failStage(kind, "data", m.data_error ? t("response.code.recognition_failed") : t("response.code.no_data"));
+      c.states.data = "ok";
+      c.states.answer = "active";
+      stageList($("check-" + kind), c.states);
+      return;
+    }
+    if (m.request_id !== c.request_id) return;
+    if (m.kind === "error") return failStage(kind, "answer", t("response.code." + m.code));
+    if (m.kind === "done") { c.states.answer = "ok"; c.states.speech = "active"; }
+    if (m.kind === "spoken" && c.states.answer === "ok") {
+      c.states.speech = "ok";
+      c.passed = true;
+      $("check-" + kind).classList.add("passed");
+      checkStatus(kind, "good", t("ui.check.passed"));
+      if (kind === "echo") { checkTarget = "llm"; }
+    }
+    stageList($("check-" + kind), c.states);
+  }
+
+  // --- finish (FRS-10) ---------------------------------------------------------------------------------
+
+  async function loadFinish() {
+    const [hotkeys, history, autostart] = await Promise.all([api("GET", "/api/hotkeys"), api("GET", "/api/history/settings"),
+      api("GET", "/api/autostart")]);
+    const keys = hotkeys.actions.map((a) => t("ui.hotkeys.action." + a.action) + ": " + a.combination).join("; ");
+    const hints = ["tray", "main", "hotkeys", "cues", "own_voice", "other_apps", "loud", "not_heard"];
+    $("finish-hints").replaceChildren(...hints.map((h) => el("li", { class: "row", text: t("ui.finish.hint." + h, { keys }) })));
+    $("finish-history-disk").checked = history.save_to_disk;
+    const button = $("finish-autostart");
+    $("finish-autostart-state").textContent = !autostart.available ? t("ui.autostart.unavailable")
+      : autostart.enabled ? t("ui.autostart.on") : t("ui.finish.autostart_offer");
+    button.hidden = !autostart.available || autostart.enabled;
+  }
+
   // --- sections ------------------------------------------------------------------------------------
 
   const loaders = { general: loadGeneral, audio: loadAudio, wake: loadWake, languages: loadLanguages, components: loadComponents, commands: loadCommands, llm: loadLlm, responses: loadResponses, hotkeys: loadHotkeys,
-    history: loadHistorySettings, log: loadLog, system: loadSystem, about: loadAbout };
+    history: loadHistorySettings, log: loadLog, system: loadSystem, about: loadAbout, "spoken-check": loadCheck, finish: loadFinish };
 
   function show(section) {
     if (!loaders[section]) section = "general";
@@ -991,6 +1179,9 @@
     document.querySelectorAll("#side-nav a").forEach((a) => a.classList.toggle("active", a.dataset.section === section));
     if (live) live.want("level", { type: "level", on: section === "audio" && !document.hidden });
     loaders[section]().catch(Tk.showError);
+    if (wizardMode && section === "components" && languagesData) {
+      for (const c of languagesData.missing) selected.add(c.id); // the profile's missing components, ready to review
+    }
   }
 
   Tk.start(async () => {
@@ -1068,7 +1259,15 @@
     $("system-refresh").addEventListener("click", () => loadSystem().catch(Tk.showError));
     $("diagnostics").addEventListener("click", () => api("POST", "/api/diagnostics/export").then(download).catch(Tk.showError));
 
-    window.addEventListener("hashchange", () => show(location.hash.slice(1)));
+    if (!wizardMode) window.addEventListener("hashchange", () => show(location.hash.slice(1)));
+    $("wizard-back").addEventListener("click", () => goStep(wizard.steps[Math.max(0, wizard.steps.indexOf(step) - 1)]).catch(Tk.showError));
+    $("wizard-next").addEventListener("click", () => nextStep(false).catch(Tk.showError));
+    $("wizard-skip").addEventListener("click", () => nextStep(true).catch(Tk.showError));
+    $("finish-autostart").addEventListener("click", () => api("PUT", "/api/autostart", { enabled: true }).then(loadFinish).catch(Tk.showError));
+    $("finish-history-disk").addEventListener("change", async (e) => {
+      const h = await api("GET", "/api/history/settings");
+      await api("PUT", "/api/history/settings", { enabled: h.enabled, save_to_disk: e.target.checked, max_entries: h.max_entries });
+    });
     document.addEventListener("visibilitychange", () => {
       if (live) live.want("level", { type: "level", on: current === "audio" && !document.hidden });
       if (!document.hidden && (current === "general" || current === "audio")) loaders[current]().catch(Tk.showError);
@@ -1077,12 +1276,15 @@
       open: () => loaders[current]().catch(Tk.showError),
       level: (m) => renderLevel(m.db),
       devices: () => { if (current === "audio") loadAudio().catch(Tk.showError); },
-      component: (m) => onComponent(m),
+      component: (m) => { onComponent(m); if (wizardMode) refreshWizard().catch(Tk.showError); },
+      state: (m) => onCheckState(m),
+      request: (m) => onCheckRequest(m),
       language: async () => {
         await Tk.loadStrings();
         await loaders[current]();
       },
     });
-    show(location.hash.slice(1));
+    if (wizardMode) await startWizard();
+    else show(location.hash.slice(1));
   });
 })();

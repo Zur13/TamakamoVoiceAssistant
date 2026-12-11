@@ -323,3 +323,34 @@ button.small { white-space: nowrap; }
 .findings li.error { color: #ffb3bf; background: rgba(255, 93, 115, 0.12); border: 1px solid rgba(255, 93, 115, 0.4); }
 .findings li.warning { color: #ffd76a; background: var(--warn-bg); border: 1px solid rgba(242, 193, 78, 0.4); }
 .draft { border: 1px solid var(--line); border-radius: 12px; padding: 0.6rem 0.8rem; margin-top: 0.6rem; }
+
+/* --- setup wizard --------------------------------------------------------------------------------------- */
+
+body.wizard #side-nav { display: none; }
+body.wizard .wizard-hide { display: none; }
+.wizard-heading { font-weight: 600; font-size: 1.1rem; padding: 0.2rem 0.95rem 0.6rem; }
+.wizard-steps ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem; counter-reset: step; }
+.wizard-steps li { display: flex; align-items: center; gap: 0.75rem; padding: 0.55rem 0.8rem; border-radius: 12px; border: 1.5px solid transparent; color: var(--muted); }
+.wizard-steps li::before { counter-increment: step; content: counter(step); width: 1.7rem; height: 1.7rem; border-radius: 50%; display: grid; place-items: center;
+  font-size: 0.85rem; font-weight: 600; border: 1.5px solid var(--line-strong); color: var(--text); flex: none; }
+.wizard-steps li.done { color: var(--text); cursor: pointer; }
+.wizard-steps li.done::before { content: "✓"; background: rgba(62, 230, 196, 0.16); border-color: rgba(62, 230, 196, 0.6); color: var(--ok); }
+.wizard-steps li.reachable { cursor: pointer; color: var(--text); }
+.wizard-steps li.current { color: var(--text); font-weight: 600;
+  background: linear-gradient(90deg, rgba(14, 70, 92, 0.85), rgba(56, 34, 110, 0.85)) padding-box,
+              linear-gradient(90deg, var(--teal), var(--violet)) border-box; }
+.wizard-bar { grid-column: 2; display: flex; align-items: center; gap: 0.7rem; padding: 0.9rem 1.2rem; border-radius: var(--radius);
+  background: var(--panel); border: 1px solid var(--line); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+.wizard-bar .grow { flex: 1; }
+@media (max-width: 760px) { .wizard-bar { grid-column: 1; } }
+.check-card { border: 1px solid var(--line); border-radius: 14px; padding: 0.4rem 1rem 0.8rem; margin-top: 0.9rem; background: rgba(6, 12, 32, 0.35); }
+.check-card h3 { border: none; padding-top: 0.5rem; margin-top: 0.3rem; }
+.check-card.passed { border-color: rgba(62, 230, 196, 0.6); }
+.check-card .say { font-size: 1.05rem; color: var(--cyan); }
+.stages { list-style: none; padding: 0; margin: 0.5rem 0 0; display: flex; flex-wrap: wrap; gap: 0.45rem; }
+.stages li { padding: 0.25rem 0.75rem; border-radius: 999px; font-size: 0.85rem; border: 1px solid var(--line-strong); color: var(--muted); }
+.stages li.ok { color: var(--ok); border-color: rgba(62, 230, 196, 0.55); background: rgba(62, 230, 196, 0.1); }
+.stages li.active { color: var(--cyan); border-color: rgba(66, 232, 244, 0.6); }
+.stages li.failed { color: #ff9aaa; border-color: rgba(255, 93, 115, 0.6); background: rgba(255, 93, 115, 0.1); }
+.hints .row { justify-content: flex-start; }
+#setup-notice .nav-button { padding: 0.35rem 0.9rem; font-size: 0.95rem; }

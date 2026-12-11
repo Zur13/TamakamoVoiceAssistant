@@ -203,6 +203,7 @@ class CatalogApi:
             "scripts": {language: sorted(language_scripts(language)) for language in output},
             "names": {code: self._name(code) for code in {command, *data, *output}},
             "missing": [component_json(by_id[cid]) for cid in missing],
+            "shipped": self.b.shipped_sets(),
             "missing_bytes": sum(by_id[cid].download_bytes for cid in missing),
         })  # fmt: skip
 

@@ -538,3 +538,14 @@ def test_threads_end_with_the_hub(rig: Rig) -> None:
     time.sleep(0.3)
     assert not any(t.name == "ui-level" and t.is_alive() for t in threading.enumerate())
     client.close()
+
+
+def test_page_element_ids_are_unique() -> None:
+    """The scripts find elements by id; a second element with the same id hides the first (it happened)."""
+    import re
+    from pathlib import Path
+
+    static = Path(__file__).resolve().parents[1] / "src" / "tamakamo" / "ui" / "static"
+    for page in ("index.html", "settings.html"):
+        ids = re.findall(r'\bid="([^"]+)"', (static / page).read_text(encoding="utf-8"))
+        assert sorted({i for i in ids if ids.count(i) > 1}) == [], page

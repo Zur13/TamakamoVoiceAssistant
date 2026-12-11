@@ -50,6 +50,15 @@ class PageHub:
                                                              "done": e.done_bytes, "total": e.total_bytes}),
             "component.state": lambda e: self._broadcast({"type": "component", "id": e.component_id,
                                                           "state": e.state, "error": e.reason}),
+            # the wizard's spoken check (FRS-9) follows a request's stages: codes and ids only, never text
+            "request.received": lambda e: self._broadcast({"type": "request", "kind": "received", "request_id": e.request_id,
+                                                           "command_id": e.command_id, "aborted": e.aborted,
+                                                           "data": e.data is not None and bool(e.data.text),
+                                                           "data_error": e.data.error if e.data is not None else None}),
+            "llm.first_token": lambda e: self._broadcast({"type": "request", "kind": "first_token", "request_id": e.request_id}),
+            "result.error": lambda e: self._broadcast({"type": "request", "kind": "error", "request_id": e.request_id, "code": e.code}),
+            "result.done": lambda e: self._broadcast({"type": "request", "kind": "done", "request_id": e.request_id}),
+            "speech.done": lambda e: self._broadcast({"type": "request", "kind": "spoken", "request_id": e.request_id}),
         })  # fmt: skip
 
     def close(self) -> None:

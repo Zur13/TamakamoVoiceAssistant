@@ -78,6 +78,11 @@ class UiBackends:
     disable_commands: Callable[[list[str]], Any] = lambda ids: None
     commands_editor: Any = None
     """``CommandsEditor``."""
+    wizard: Any = None
+    """``WizardProgress`` (``core.wizard``)."""
+    pipeline_capabilities: tuple[str, ...] = ("wake_samples", "closed_command_list", "data_recording")
+    shipped_sets: Callable[[], dict[str, list[str]]] = lambda: {"commands": [], "responses": []}
+    """Languages with shipped built-in phrases and with shipped responses (FRS-4, LNG-12)."""
 
 
 def device_json(status: DeviceStatus | None) -> dict[str, Any] | None:
@@ -184,6 +189,7 @@ class UiApi:
             "language": self.language(),
             "devices": self.devices(),
             "text_input": self.b.submit_text is not None,
+            "wizard_done": self.b.wizard.done if self.b.wizard is not None else True,
         })  # fmt: skip
 
     def cancel(self, _: ApiRequest) -> ApiResponse:
