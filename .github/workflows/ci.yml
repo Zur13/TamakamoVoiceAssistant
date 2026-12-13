@@ -56,3 +56,5 @@ jobs:
           }
       - name: Module boundaries (architecture 3.3)
         run: uv run lint-imports
+      - name: Third-party licences and notices (REL-7)
+        run: uv run python tools/notices.py --check
