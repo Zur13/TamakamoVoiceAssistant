@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 Tamakamo Voice Assistant contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The model catalog against its sources (DL-13): every file is hashed again from its source, weekly and
+# whenever the sources or the catalog change. A red run means a source changed or went away.
+name: Model catalog
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  push:
+    branches: [main]
+    paths: ["catalog/**", "tools/build_catalog.py", ".github/workflows/catalog.yml"]
+  pull_request:
+    paths: ["catalog/**", "tools/build_catalog.py"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Catalog matches its sources
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - name: Hash every file from its source and compare
+        shell: pwsh
+        run: |
+          uv run python tools/build_catalog.py --check 2>&1 | Tee-Object -FilePath catalog.log
+          if ($LASTEXITCODE) {
+            Select-String -Path catalog.log -Pattern 'differs|missing|only in|Error' | Select-Object -First 20 |
+              ForEach-Object { "::error::$($_.Line)" }
+            exit 1
+          }

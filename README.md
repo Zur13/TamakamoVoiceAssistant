@@ -40,19 +40,20 @@ You need:
    uv sync
    ```
 
-2. Download the development models into a folder next to the clone. About 1.1 GB: faster-whisper small for free speech, the Vosk command models of the six command languages, a Piper voice for each of them, and what listening needs: Silero VAD, the "Hey Tamakamo" keyword model of sherpa-onnx and the speech embedding that matches your wake phrase samples. The tool installs them through the app's own component manager, which checks every file:
+2. Start the app:
+
+   ```
+   uv run python -m tamakamo
+   ```
+
+   The first start opens the setup wizard in your browser. Its Components step lists what your languages need (speech recognition, a command model and a voice per language, speech detection and the "Hey Tamakamo" keyword model; a few hundred MB for one language) and downloads it after you confirm, checking every file. Later, the tray icon opens the main screen and the settings. The app runs once per Windows session: starting it again opens the main screen of the running one. In the console where you started it, a typed line is a text request, for example `echo hello` or `question what is the capital of Italy`; `!stop` stops, `!pause` pauses listening and `!quit` exits. `--no-ui` runs the console alone, without tray and pages.
+
+3. To fetch everything at once instead (about 1.1 GB: all six command languages with a voice each), use the catalog from the command line and point the app at that folder:
 
    ```
    uv run python tools/dev_models.py --root ..\tamakamo-dev
+   uv run python -m tamakamo --models-dir ..\tamakamo-dev\models
    ```
-
-3. Start the app with that catalog and models folder:
-
-   ```
-   uv run python -m tamakamo --catalog ..\tamakamo-dev\catalog.json --models-dir ..\tamakamo-dev\models
-   ```
-
-   The first start opens the setup wizard in your browser. Later, the tray icon opens the main screen and the settings. The app runs once per Windows session: starting it again opens the main screen of the running one. In the console where you started it, a typed line is a text request, for example `echo hello` or `question what is the capital of Italy`; `!stop` stops, `!pause` pauses listening and `!quit` exits. `--no-ui` runs the console alone, without tray and pages.
 
 4. For the language model, start LM Studio's local server, load a model and choose it on the Language model page (a step of the wizard).
 
@@ -70,7 +71,9 @@ uv run pytest
 uv run lint-imports
 ```
 
-`lint-imports` checks the module boundaries of the architecture (section 3.3); the tests also run it on copies of the code with deliberate violations.
+`lint-imports` checks the module boundaries of the architecture (section 3.3); the tests also run it on copies of the code with deliberate violations. GitHub Actions runs the tests, the boundary check and the licence check on every change.
+
+The model catalog, `catalog/catalog.json`, is built from `catalog/sources.yaml` by `tools/build_catalog.py` (`--check` hashes every file from its source again, as a weekly workflow does). `THIRD_PARTY_NOTICES.md` is written by `tools/notices.py`; run it after changing dependencies.
 
 The echo canceller needs the speexdsp library, built from the sources in `third_party/speexdsp` (Visual Studio Build Tools with C++):
 
@@ -78,7 +81,7 @@ The echo canceller needs the speexdsp library, built from the sources in `third_
 powershell -NoProfile -File tools\build_speexdsp.ps1
 ```
 
-Live tests with real models are skipped unless these variables are set: `TAMAKAMO_TEST_MODELS` (VAD, wake and command models), `TAMAKAMO_TEST_AUDIO` (recorded test sessions) and `TAMAKAMO_TEST_DEV_MODELS` (the folder `tools/dev_models.py` filled, step 2 of [Run from source](#run-from-source)).
+Live tests with real models are skipped unless these variables are set: `TAMAKAMO_TEST_MODELS` (VAD, wake and command models), `TAMAKAMO_TEST_AUDIO` (recorded test sessions) and `TAMAKAMO_TEST_DEV_MODELS` (the folder `tools/dev_models.py` filled, step 3 of [Run from source](#run-from-source)).
 
 ## AI assistance
 
@@ -86,4 +89,4 @@ This project is developed with the help of an AI assistant (Anthropic's Claude),
 
 ## Licence
 
-GPL-3.0-or-later. Third-party components keep their own licences; they will be listed in `THIRD_PARTY_NOTICES`. Models and voices are not part of the app: the setup wizard downloads them from their original sources after you confirm, under their own licences.
+GPL-3.0-or-later. Third-party components keep their own licences; see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). Models and voices are not part of the app: the setup wizard downloads them from their original sources after you confirm, under their own licences.

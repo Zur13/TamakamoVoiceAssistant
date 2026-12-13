@@ -1,0 +1,320 @@
+# SPDX-FileCopyrightText: 2026 Tamakamo Voice Assistant contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The hand-kept source list of the model catalog (DL-13). tools/build_catalog.py resolves every file's
+# size and SHA-256 from the sources and writes catalog.json; edit this file, never catalog.json.
+# Hugging Face files are pinned to a commit; release archives are pinned by their hash.
+# verified: the project has run the component (shown as "not verified" otherwise).
+version: 1
+components:
+  - id: faster-whisper-small
+    kind: data_recognizer
+    engine: faster_whisper
+    languages:
+      - en
+      - ru
+      - it
+      - de
+      - es
+      - fr
+    recommended: true
+    verified: true
+    huggingface:
+      repo: Systran/faster-whisper-small
+      revision: 536b0662742c02347bc0e980a01041f333bce120
+      folder: ''
+      files:
+        - config.json
+        - model.bin
+        - tokenizer.json
+        - vocabulary.txt
+    revision: 536b0662742c02347bc0e980a01041f333bce120
+    license:
+      class: attribution
+      spdx: MIT
+      source: faster-whisper model list
+    modes:
+      - device: cpu
+        compute_type: int8
+        default: true
+  - id: vosk-small-en-us-0.15
+    kind: command_recognizer
+    engine: vosk
+    languages:
+      - en-US
+    recommended: true
+    verified: true
+    url: https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+    archive: zip
+    license:
+      class: attribution
+      spdx: Apache-2.0
+      source: Vosk models page
+    grammar:
+      supported: true
+      check: live
+  - id: vosk-small-ru-0.22
+    kind: command_recognizer
+    engine: vosk
+    languages:
+      - ru-RU
+    recommended: true
+    verified: true
+    url: https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip
+    archive: zip
+    license:
+      class: attribution
+      spdx: Apache-2.0
+      source: Vosk models page
+    grammar:
+      supported: true
+      check: live
+  - id: vosk-small-de-0.15
+    kind: command_recognizer
+    engine: vosk
+    languages:
+      - de-DE
+    recommended: true
+    verified: false
+    url: https://alphacephei.com/vosk/models/vosk-model-small-de-0.15.zip
+    archive: zip
+    license:
+      class: attribution
+      spdx: Apache-2.0
+      source: Vosk models page
+    grammar:
+      supported: true
+      check: live
+  - id: vosk-small-it-0.22
+    kind: command_recognizer
+    engine: vosk
+    languages:
+      - it-IT
+    recommended: true
+    verified: false
+    url: https://alphacephei.com/vosk/models/vosk-model-small-it-0.22.zip
+    archive: zip
+    license:
+      class: attribution
+      spdx: Apache-2.0
+      source: Vosk models page
+    grammar:
+      supported: true
+      check: live
+  - id: vosk-small-es-0.42
+    kind: command_recognizer
+    engine: vosk
+    languages:
+      - es-ES
+    recommended: true
+    verified: false
+    url: https://alphacephei.com/vosk/models/vosk-model-small-es-0.42.zip
+    archive: zip
+    license:
+      class: attribution
+      spdx: Apache-2.0
+      source: Vosk models page
+    grammar:
+      supported: true
+      check: live
+  - id: vosk-small-fr-0.22
+    kind: command_recognizer
+    engine: vosk
+    languages:
+      - fr-FR
+    recommended: true
+    verified: false
+    url: https://alphacephei.com/vosk/models/vosk-model-small-fr-0.22.zip
+    archive: zip
+    license:
+      class: attribution
+      spdx: Apache-2.0
+      source: Vosk models page
+    grammar:
+      supported: true
+      check: live
+  - id: silero-vad
+    kind: vad
+    engine: silero
+    languages: []
+    recommended: true
+    verified: true
+    url: https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx
+    license:
+      class: attribution
+      spdx: MIT
+      source: Silero VAD, the k2-fsa re-export
+  - id: kws-gigaspeech
+    kind: wake_kws
+    engine: sherpa_kws
+    languages: []
+    recommended: true
+    verified: true
+    url: https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2
+    archive: tar.bz2
+    license:
+      class: attribution
+      spdx: Apache-2.0
+      source: sherpa-onnx kws-models release
+  - id: speech-embedding
+    kind: wake_embedding
+    engine: dtw
+    languages: []
+    recommended: true
+    verified: true
+    url: https://raw.githubusercontent.com/st-matskevich/local-wake/c7afdec4140319428d91b9895f3a8c1ff6039e9b/lwake/models/speech-embedding.onnx
+    revision: c7afdec4140319428d91b9895f3a8c1ff6039e9b
+    license:
+      class: attribution
+      spdx: Apache-2.0
+      source: Google speech embedding, ONNX conversion by local-wake (MIT)
+    note: ONNX conversion by the local-wake project (MIT), pinned commit
+  - id: piper-ru_ru-denis-medium
+    kind: voice
+    engine: piper
+    languages:
+      - ru-RU
+    recommended: true
+    verified: true
+    huggingface:
+      repo: rhasspy/piper-voices
+      revision: b9110752e0ab85cfcf6fc4606b9a08df4c5c1c25
+      folder: ru/ru_RU/denis/medium
+      files:
+        - ru_RU-denis-medium.onnx
+        - ru_RU-denis-medium.onnx.json
+        - MODEL_CARD
+    revision: b9110752e0ab85cfcf6fc4606b9a08df4c5c1c25
+    license:
+      class: open
+      spdx: CC0-1.0
+      source: MODEL_CARD at the pinned commit
+    voice:
+      name: denis
+      region: RU
+      quality: medium
+      speakers: 1
+  - id: piper-en_us-joe-medium
+    kind: voice
+    engine: piper
+    languages:
+      - en-US
+    recommended: true
+    verified: true
+    huggingface:
+      repo: rhasspy/piper-voices
+      revision: b9110752e0ab85cfcf6fc4606b9a08df4c5c1c25
+      folder: en/en_US/joe/medium
+      files:
+        - en_US-joe-medium.onnx
+        - en_US-joe-medium.onnx.json
+        - MODEL_CARD
+    revision: b9110752e0ab85cfcf6fc4606b9a08df4c5c1c25
+    license:
+      class: open
+      spdx: CC0-1.0
+      source: MODEL_CARD at the pinned commit
+    voice:
+      name: joe
+      region: US
+      quality: medium
+      speakers: 1
+  - id: piper-de_de-thorsten-medium
+    kind: voice
+    engine: piper
+    languages:
+      - de-DE
+    recommended: true
+    verified: false
+    huggingface:
+      repo: rhasspy/piper-voices
+      revision: b9110752e0ab85cfcf6fc4606b9a08df4c5c1c25
+      folder: de/de_DE/thorsten/medium
+      files:
+        - de_DE-thorsten-medium.onnx
+        - de_DE-thorsten-medium.onnx.json
+        - MODEL_CARD
+    revision: b9110752e0ab85cfcf6fc4606b9a08df4c5c1c25
+    license:
+      class: open
+      spdx: CC0-1.0
+      source: MODEL_CARD at the pinned commit
+    voice:
+      name: thorsten
+      region: DE
+      quality: medium
+      speakers: 1
+  - id: piper-it_it-paola-medium
+    kind: voice
+    engine: piper
+    languages:
+      - it-IT
+    recommended: true
+    verified: false
+    huggingface:
+      repo: rhasspy/piper-voices
+      revision: b9110752e0ab85cfcf6fc4606b9a08df4c5c1c25
+      folder: it/it_IT/paola/medium
+      files:
+        - it_IT-paola-medium.onnx
+        - it_IT-paola-medium.onnx.json
+        - MODEL_CARD
+    revision: b9110752e0ab85cfcf6fc4606b9a08df4c5c1c25
+    license:
+      class: open
+      spdx: CC0-1.0
+      source: MODEL_CARD at the pinned commit
+    voice:
+      name: paola
+      region: IT
+      quality: medium
+      speakers: 1
+  - id: piper-es_es-davefx-medium
+    kind: voice
+    engine: piper
+    languages:
+      - es-ES
+    recommended: true
+    verified: false
+    huggingface:
+      repo: rhasspy/piper-voices
+      revision: b9110752e0ab85cfcf6fc4606b9a08df4c5c1c25
+      folder: es/es_ES/davefx/medium
+      files:
+        - es_ES-davefx-medium.onnx
+        - es_ES-davefx-medium.onnx.json
+        - MODEL_CARD
+    revision: b9110752e0ab85cfcf6fc4606b9a08df4c5c1c25
+    license:
+      class: open
+      spdx: CC0-1.0
+      source: MODEL_CARD at the pinned commit
+    voice:
+      name: davefx
+      region: ES
+      quality: medium
+      speakers: 1
+  - id: piper-fr_fr-siwis-medium
+    kind: voice
+    engine: piper
+    languages:
+      - fr-FR
+    recommended: true
+    verified: false
+    huggingface:
+      repo: rhasspy/piper-voices
+      revision: b9110752e0ab85cfcf6fc4606b9a08df4c5c1c25
+      folder: fr/fr_FR/siwis/medium
+      files:
+        - fr_FR-siwis-medium.onnx
+        - fr_FR-siwis-medium.onnx.json
+        - MODEL_CARD
+    revision: b9110752e0ab85cfcf6fc4606b9a08df4c5c1c25
+    license:
+      class: attribution
+      spdx: CC-BY-4.0
+      source: MODEL_CARD at the pinned commit
+    voice:
+      name: siwis
+      region: FR
+      quality: medium
+      speakers: 1
