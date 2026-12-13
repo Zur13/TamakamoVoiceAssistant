@@ -160,7 +160,7 @@ def _zip() -> bytes:
 
 def test_wake_page_records_and_confirms_with_a_sound(rig: Rig) -> None:
     body = rig.call("GET", "/api/wake")[1]
-    assert body == {"phrase": "Hey Tamakamo", "listening": True,
+    assert body == {"phrase": "Hey Tamakamo", "listening": True, "configured": True, "missing": [],
                     "samples": [{"id": "sample-1", "created": "2026-12-10T10:00:00+01:00", "seconds": 1.7}]}  # fmt: skip
     status, body, _ = rig.call("POST", "/api/wake/samples/record", {})
     assert status == 200 and body["sample"]["id"] == "sample-2" and body["reason"] is None and len(body["samples"]) == 2
@@ -264,6 +264,34 @@ def test_a_chosen_device_passes_the_real_settings_schema(tmp_path) -> None:  # t
         assert rig.call("PUT", "/api/audio", {"output_device": "Other speakers"})[0] == 400
         assert rig.call("PUT", "/api/audio", {"output_device": "auto"})[1]["output"]["setting"] == "auto"
         assert store.get("audio.output_device") == "auto"
+    finally:
+        server.stop()
+        bus.close()
+
+
+def test_without_listening_the_pages_name_what_is_missing() -> None:
+    """FRS-12: models missing means no input at all. The Audio and Wake pages and every call that needs
+    the microphone say what is missing, instead of an unexplained "not_listening" (2026-12-11: the
+    README's start command left listening unconfigured and the pages offered no way out)."""
+    bus = EventBus(SessionClock())
+    settings = FakeSettings()
+    settings.data.update({"audio.input_device": "auto", "audio.output_device": "auto", "wake.phrase": "Hey Tamakamo"})
+    missing = ["vad", "command_recognizer", "wake_kws"]
+    backends = UiBackends(bus=bus, settings=settings, update_settings=settings.update, strings=lambda lang: {},  # type: ignore[arg-type]
+                          text=lambda key, lang: key, app_state=lambda: "not_configured", missing=lambda: list(missing),
+                          audio_devices=lambda: [AudioDeviceInfo("Microphone Array", "input", True)])  # fmt: skip
+    api = UiApi(backends)
+    server = UiServer(all_routes(api), PageHub(bus, api).serve, port=0)
+    server.start()
+    try:
+        page = Rig(server, settings, None, None, None, None)  # type: ignore[arg-type]
+        audio = page.call("GET", "/api/audio")[1]
+        assert audio["configured"] is False and audio["missing"] == missing and audio["input"]["current"] is None
+        assert page.call("GET", "/api/wake")[1]["missing"] == missing
+        for method, path in (("POST", "/api/audio/check"), ("POST", "/api/wake/samples/record"), ("POST", "/api/wake/check")):
+            status, body, _ = page.call(method, path, {})
+            assert status == 409 and body == {"error": "not_configured", "missing": missing}, path
+        assert page.call("PUT", "/api/audio", {"input_device": "Microphone Array"})[0] == 200  # the choice is still saved
     finally:
         server.stop()
         bus.close()

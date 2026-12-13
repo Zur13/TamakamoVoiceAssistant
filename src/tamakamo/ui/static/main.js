@@ -35,7 +35,8 @@
     box.hidden = view.configured;
     if (!view.configured) {
       const names = view.missing.map((kind) => t("component.kind." + kind)).join(", ");
-      box.textContent = t("ui.not_configured", { missing: names || "—" });
+      box.replaceChildren(t("ui.not_configured", { missing: names || "—" }) + " ",
+        el("a", { href: "/settings#components", text: t("ui.go_components") }));
     }
   }
 
@@ -46,7 +47,7 @@
   }
 
   function renderDevices() {
-    $("input-device").textContent = deviceText(view.devices.input);
+    $("input-device").textContent = view.paused ? t("ui.audio.closed_paused") : deviceText(view.devices.input);
     $("output-device").textContent = deviceText(view.devices.output);
     $("output-warning").hidden = !(view.devices.output && view.devices.output.missing);
   }
@@ -307,7 +308,7 @@
     await refresh();
     live = Tk.connect({
       open: () => refresh().catch(Tk.showError),
-      state: (m) => { view.state = m.state; view.paused = m.paused; renderStatus(); },
+      state: (m) => { view.state = m.state; view.paused = m.paused; renderStatus(); renderDevices(); },
       devices: (m) => { view.devices = { input: m.input, output: m.output }; renderDevices(); },
       tasks: (m) => { view.tasks = m.tasks; renderTasks(); },
       level: (m) => renderLevel(m.db),

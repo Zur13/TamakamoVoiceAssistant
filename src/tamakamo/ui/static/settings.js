@@ -18,7 +18,7 @@
   }
 
   function deviceText(device) {
-    if (!device) return t("ui.device_none");
+    if (!device || !device.name) return t("ui.device_none");
     return device.follows_default ? device.name + " (" + t("ui.windows_default") + ")" : device.name;
   }
 
@@ -78,9 +78,15 @@
 
   function renderAudio(a) {
     lastAudio = a;
-    $("audio-paused").hidden = !a.paused;  // the microphone is closed: no level, no check, any device
+    const names = (a.missing || []).map((kind) => t("component.kind." + kind)).join(", ");
+    $("audio-unconfigured").hidden = a.configured;  // without models nothing opens the microphone (FRS-12)
+    $("audio-unconfigured-text").textContent = t("ui.audio.not_configured", { missing: names || "—" });
+    $("mic-check").disabled = !a.configured;
+    $("audio-paused").hidden = !a.paused || !a.configured;  // the microphone is closed: no level, no check, any device
     fillDevices($("input-device"), t("ui.audio.automatic"), a.input.devices, a.input.setting);
-    $("input-current").textContent = t("ui.audio.in_use", { device: deviceText(a.input.current) });
+    $("input-current").textContent = !a.configured ? t("ui.audio.closed_unconfigured")
+      : a.paused ? t("ui.audio.closed_paused")  // closed: the choice applies on resume
+      : t("ui.audio.in_use", { device: deviceText(a.input.current) });
     $("bluetooth-warning").hidden = !a.input.bluetooth;
     fillDevices($("output-device"), t("ui.audio.default_output"), a.output.devices, a.output.setting);
     $("output-current").textContent = t("ui.audio.in_use", { device: deviceText(a.output.current) });
@@ -136,6 +142,10 @@
     const phrase = $("wake-phrase");
     if (document.activeElement !== phrase) phrase.value = w.phrase;
     $("wake-not-listening").hidden = w.listening;
+    if (!w.listening) {
+      const names = (w.missing || []).map((kind) => t("component.kind." + kind)).join(", ");
+      $("wake-not-listening").textContent = t("ui.wake.not_configured", { missing: names || "—" });
+    }
     $("record").disabled = !w.listening;
     $("check").disabled = !w.listening;
     renderSamples(w.samples, w.listening);
@@ -1244,7 +1254,7 @@
   async function nextStep(skip) {
     if (step === "finish") {
       await api("POST", "/api/wizard/finish");
-      location.href = Tk.link("/");
+      location.href = "/";
       return;
     }
     try {

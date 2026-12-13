@@ -81,6 +81,8 @@ class SettingsApi:
         return ApiResponse(body={
             "phrase": str(self.b.settings.get("wake.phrase", "")),
             "listening": inp is not None,
+            "configured": inp is not None,
+            "missing": self.b.missing(),
             "samples": [sample_json(s) for s in inp.samples()] if inp is not None else [],
         })  # fmt: skip
 
@@ -91,10 +93,14 @@ class SettingsApi:
         refused = self._update({"wake.phrase": " ".join(phrase.split())})
         return refused or self.wake(request)
 
+    def _not_configured(self) -> ApiResponse:
+        """Listening has no input at all: models are missing (FRS-12). The page names them."""
+        return ApiResponse(409, {"error": "not_configured", "missing": self.b.missing()})
+
     def record_sample(self, _: ApiRequest) -> ApiResponse:
         inp = self.b.input
         if inp is None:
-            return ApiResponse(409, {"error": "not_listening"})
+            return self._not_configured()
         take: SampleTake = inp.record_sample()
         if self.b.output is not None and take.reason not in ("busy", "not_listening"):
             self.b.output.play_cue(CONFIRM_SOUND if take.sample is not None else REFUSE_SOUND)
@@ -108,7 +114,7 @@ class SettingsApi:
         """FRS-3: "say something"; the result only, never audio."""
         inp = self.b.input
         if inp is None:
-            return ApiResponse(409, {"error": "not_listening"})
+            return self._not_configured()
         result: MicCheck = inp.check_microphone()
         if self.b.output is not None and result.reason not in ("busy", "not_listening"):
             self.b.output.play_cue(CONFIRM_SOUND if result.reason is None else REFUSE_SOUND)
@@ -122,7 +128,7 @@ class SettingsApi:
     def delete_samples(self, request: ApiRequest) -> ApiResponse:
         inp = self.b.input
         if inp is None:
-            return ApiResponse(409, {"error": "not_listening"})
+            return self._not_configured()
         effect = self.b.text("confirm.wake_delete_all", self.api.language()).replace("{count}", str(len(inp.samples())))
         refused = self.api.confirmations.check(request, "wake.delete_all", effect)
         if refused is not None:
@@ -141,7 +147,7 @@ class SettingsApi:
     def check_wake(self, request: ApiRequest) -> ApiResponse:
         inp = self.b.input
         if inp is None:
-            return ApiResponse(409, {"error": "not_listening"})
+            return self._not_configured()
         seconds = _field(request, "seconds", int) or 20
         result = inp.check_wake(float(seconds))
         return ApiResponse(body={"seconds": result.seconds, "triggers": result.triggers,
@@ -161,6 +167,8 @@ class SettingsApi:
         paused = bool(getattr(self.b.input, "paused", False)) if self.b.input is not None else False
         return ApiResponse(body={
             "paused": paused,  # the microphone stays closed while paused: no level, no check
+            "configured": self.b.input is not None,  # without models nothing opens the microphone
+            "missing": self.b.missing(),
             "input": {"setting": chosen("audio.input_device"), "devices": inputs, "current": current["input"],
                       "bluetooth": bool(BLUETOOTH_HINTS.search(in_name)), "capture_mode": "shared"},
             "output": {"setting": chosen("audio.output_device"), "devices": outputs, "current": current["output"]},

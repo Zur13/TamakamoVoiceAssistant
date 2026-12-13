@@ -5,15 +5,21 @@
 "use strict";
 
 const Tk = (() => {
+  // The session token arrives only in the address the app opens (#token=…). The page keeps it in the
+  // tab's session storage and takes it out of the address bar at once, also when it appears later
+  // without a reload; links between the pages never carry it (SEC-4).
   const TOKEN_KEY = "tamakamo.token";
-  const fragment = new URLSearchParams(location.hash.slice(1));
-  let token = fragment.get("token");
-  if (token) {
+  let token = null;
+  function takeToken() {
+    const found = new URLSearchParams(location.hash.slice(1)).get("token");
+    if (!found) return false;
+    token = found;
     sessionStorage.setItem(TOKEN_KEY, token);
-    history.replaceState(null, "", location.pathname + location.search); // the token leaves the address bar
-  } else {
-    token = sessionStorage.getItem(TOKEN_KEY);
+    history.replaceState(null, "", location.pathname + location.search);
+    return true;
   }
+  if (!takeToken()) token = sessionStorage.getItem(TOKEN_KEY);
+  window.addEventListener("hashchange", takeToken);
 
   let strings = {};
   let language = "en";
@@ -167,6 +173,10 @@ const Tk = (() => {
     const box = document.getElementById("error");
     if (!box) return;
     box.textContent = t("ui.error", { code: error && error.code !== undefined ? error.code : "?" });
+    if (error && error.code === "not_configured") {  // listening has no models yet: say which
+      const names = ((error.body && error.body.missing) || []).map((kind) => t("component.kind." + kind)).join(", ");
+      box.textContent = t("ui.error.not_configured", { missing: names || "—" });
+    }
     box.hidden = false;
     setTimeout(() => (box.hidden = true), 6000);
   }
@@ -174,7 +184,15 @@ const Tk = (() => {
   // Wiring shared by the pages: strings, the missing-token notice, the confirmation dialog buttons.
   async function start(page) {
     await loadStrings();
-    document.querySelectorAll("a[data-page]").forEach((a) => (a.href = link(a.dataset.page)));
+    document.querySelectorAll("a[data-page]").forEach((a) => {
+      a.href = a.dataset.page;  // plain: in this tab the page has the token already
+      const newTab = (event) => {  // only a new tab needs it, and removes it from its address at once
+        event.preventDefault();
+        window.open(link(a.dataset.page), "_blank", "noopener");
+      };
+      a.addEventListener("click", (event) => { if (event.ctrlKey || event.metaKey || event.shiftKey) newTab(event); });
+      a.addEventListener("auxclick", (event) => { if (event.button === 1) newTab(event); });
+    });
     const dialog = document.getElementById("confirm-dialog");
     dialog.querySelector(".ok").addEventListener("click", () => dialog.close("ok"));
     dialog.querySelector(".cancel").addEventListener("click", () => dialog.close("cancel"));

@@ -168,7 +168,7 @@ class CommandsApi:
 
     def test_voice(self, _: ApiRequest) -> ApiResponse:
         if self.b.input is None:
-            return ApiResponse(409, {"error": "not_listening"})
+            return ApiResponse(409, {"error": "not_configured", "missing": self.b.missing()})
         heard = self.b.input.test_command()
         body: dict[str, Any] = {"heard": heard.heard, "confidence": round(heard.confidence, 2), "reason": heard.reason}
         if heard.reason is None or heard.heard:

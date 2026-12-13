@@ -178,6 +178,20 @@ def test_opens_reads_and_recovers_from_a_lost_device() -> None:
     source.close()
 
 
+def test_a_closed_microphone_reports_no_device_in_use() -> None:
+    """While listening is paused the microphone is closed: the pages showed the last device (a
+    disconnected Bluetooth headset) as in use, and the new choice looked ignored (2026-12-11)."""
+    host = FakeHost()
+    source = WasapiSource(host, lambda: "auto", stream_factory=lambda index: FakeStream(source._callback))  # type: ignore[arg-type]
+    source.open()
+    assert source.status().name == "Microphone Array (Test)"
+    source.close()
+    assert source.status().name == ""
+    source.open()  # resuming opens the device the setting names now
+    assert source.status().name == "Microphone Array (Test)"
+    source.close()
+
+
 def test_the_callback_never_waits_for_the_source_lock() -> None:
     """Closing a stream holds the source's lock and waits for the callback; a callback that took the
     same lock would never return (the hang after a device change, 2026-12-11)."""

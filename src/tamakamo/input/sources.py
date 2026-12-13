@@ -114,6 +114,7 @@ class WasapiSource:
         with self._host.lock, self._lock:
             self._wanted_open = False
             self._close_stream()
+            self.device = ""  # nothing in use: a paused app shows no stale device (2026-12-11)
             while not self._queue.empty():
                 self._queue.get_nowait()
 
