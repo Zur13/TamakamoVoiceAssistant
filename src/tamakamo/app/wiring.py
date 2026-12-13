@@ -210,6 +210,7 @@ class App:
     # --- start-up -----------------------------------------------------------------------------------
 
     def start(self) -> None:
+        _disable_onnx_telemetry()  # before any model loads
         paths, opts = self.paths, self.options
         self.clock = SessionClock()
         self.bus = EventBus(self.clock)
@@ -773,6 +774,17 @@ class App:
                 log.exception("shutdown step failed")
         self._closers.clear()
         self.exited.set()
+
+
+def _disable_onnx_telemetry() -> None:
+    """ONNX Runtime's official Windows builds log events to Windows' diagnostics by default; the app
+    turns that off for the process (the copy inside sherpa-onnx offers no switch from Python)."""
+    try:
+        import onnxruntime
+
+        onnxruntime.disable_telemetry_events()
+    except Exception:  # noqa: BLE001 - a missing or older runtime never stops the app
+        log.warning("ONNX Runtime telemetry could not be switched off")
 
 
 def _version(package: str) -> str | None:

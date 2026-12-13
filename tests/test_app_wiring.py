@@ -253,3 +253,25 @@ def test_a_new_command_language_rebuilds_listening_and_adds_builtin_phrases(tmp_
         assert app._input_timer is None
     finally:
         app.stop()
+
+
+def test_the_app_switches_onnx_telemetry_off_at_start(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import sys
+    from types import SimpleNamespace
+
+    from tamakamo.app import wiring
+
+    calls: list[str] = []
+    monkeypatch.setitem(sys.modules, "onnxruntime", SimpleNamespace(disable_telemetry_events=lambda: calls.append("off")))
+    wiring._disable_onnx_telemetry()
+    assert calls == ["off"]
+    monkeypatch.setitem(sys.modules, "onnxruntime", None)  # not importable: a warning, never an error
+    wiring._disable_onnx_telemetry()
+    monkeypatch.setattr(wiring, "_disable_onnx_telemetry", lambda: calls.append("at start"))
+    paths = AppPaths(ROOT, tmp_path / "settings", tmp_path / "local")
+    app = App(AppOptions(paths, catalog_file=tmp_path / "none.json", models_dir=tmp_path / "models",
+                         player=FakePlayer(FakeSynth()), other_audio=NoOtherAudio(), hotkeys=False, watch_devices=False))  # fmt: skip
+    app.start()
+    app.stop()
+    assert calls == ["off", "at start"]
+
