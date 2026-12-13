@@ -67,5 +67,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $files = (Get-ChildItem build/installer/out -File).FullName
-          gh release create $env:GITHUB_REF_NAME @files --draft --verify-tag --generate-notes `
+          $notes = "docs/release-notes/$env:GITHUB_REF_NAME.md"
+          $text = @(if (Test-Path $notes) { "--notes-file"; $notes } else { "--generate-notes" })
+          gh release create $env:GITHUB_REF_NAME @files --draft --verify-tag @text `
             --title "Tamakamo $env:GITHUB_REF_NAME" --prerelease

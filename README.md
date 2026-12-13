@@ -1,21 +1,81 @@
+<div align="center">
+
+<img src="src/tamakamo/ui/static/logo.png" alt="" width="140">
+
 # Tamakamo Voice Assistant
 
-An offline voice assistant for Windows 11. Say "Hey Tamakamo", then a command and, if the command needs it, the text it works on. The app recognises the command, runs it (usually a request to a local LLM in [LM Studio](https://lmstudio.ai/)) and speaks the answer. Speech recognition, the LLM and speech synthesis all run on your computer.
+**Talk to your local LLM, hands-free and fully offline.**
 
-**Status: alpha (0.1.0a1 and later).** Stages 0 to 4 of the implementation plan are done: the voice loop (wake phrase, commands, free speech, answers from a local LLM, speech output with echo cancellation), the main screen and the settings pages in your browser, the setup wizard, the tray icon, autostart, your own scripts as commands, and built-in commands in English, Russian, German, Italian, Spanish and French. Still to come: tuning on real microphones and rooms (stage 5) and the installer with the release model catalog (stage 6). Until then the app runs from the sources, for development and testing.
+No push-to-talk, no switching windows, no cloud. Say “Hey Tamakamo”, speak, and hear the answer.<br>
+For Windows 11 · English, Russian, German, Italian, Spanish and French · GPL-3.0
 
-## Version 1
+[![CI](https://github.com/Zur13/TamakamoVoiceAssistant/actions/workflows/ci.yml/badge.svg)](https://github.com/Zur13/TamakamoVoiceAssistant/actions/workflows/ci.yml)
 
-- Wake phrase detection that keeps listening while the app speaks, so you can interrupt an answer with a new command or "stop".
-- Commands from a closed list, recognised offline by Vosk. Command languages in v1: English, Russian, German, Italian, Spanish and French; each language shows whether its recognition has been verified.
-- Free speech after the command recognised by faster-whisper, on the GPU or the CPU.
-- Answers from a local LLM through LM Studio, spoken with Piper voices; answers that mix languages are spoken with a voice per language.
-- Cancellation of the app's own sound in the microphone signal (speexdsp), so the wake phrase is heard over a spoken answer.
-- Short interface sounds, which you can choose, that tell you whether a request was taken.
-- A local history, on by default, for "repeat" and "explain more"; your own scripts as command actions.
-- A tray icon and a settings page in your browser; an installer for the current user, with no Python or terminal needed.
+[Download](#install) · [What you can say](#what-you-can-say) · [Languages](#languages) · [Privacy](#privacy) · [Run from source](#run-from-source)
 
-Answers come from a language model and can be wrong.
+</div>
+
+---
+
+Keep your hands on your work and ask out loud:
+
+> **You:** Hey Tamakamo, question: what is the capital of Italy?<br>
+> **Tamakamo:** *answers aloud, using the model you loaded in [LM Studio](https://lmstudio.ai/)*<br>
+> **You:** Hey Tamakamo, translate into German: where is the station?<br>
+> **You:** Hey Tamakamo, explain more.<br>
+> **You:** Hey Tamakamo, stop.
+
+## Why Tamakamo
+
+- **Voice from start to finish.** A wake phrase starts a request and the app hears when you have finished. It keeps listening while it talks, so you can say the wake phrase again to stop a long answer or ask the next thing.
+- **Offline.** Once the models are downloaded, no internet connection is needed: wake phrase, speech recognition, the language model and speech synthesis all run on your PC.
+- **Private.** No account, no cloud service, no analytics. What you ask is never saved as audio.
+- **Your own local LLM.** Use whatever model you run in LM Studio. Speech recognition and synthesis run on the CPU, which leaves the graphics card to the model.
+- **Six languages.** Give commands in your own language, translate between languages by voice, and hear each part of a mixed-language answer in a voice of its language.
+- **Predictable.** Commands come from a closed list that is recognised offline; the language model never decides what your computer does. Your own scripts can be voice commands.
+
+It is a focused voice front end for a local model, not a desktop agent: it does not control your apps or browse the web.
+
+**Status: alpha.** The voice loop, the screens in your browser, the setup wizard and the tray icon work. The installer is new and has had little testing, and tuning on different microphones and rooms is still to come. Answers come from a language model and can be wrong.
+
+## What you can say
+
+Every request starts with the wake phrase, “Hey Tamakamo”. The English commands:
+
+| Command | What happens |
+| :--- | :--- |
+| “question …” | The local LLM answers |
+| “translate into German …”, “translate from Russian …” | Translation by the local LLM |
+| “explain more” | More detail on the last answer |
+| “repeat” | The last answer again |
+| “echo …” | Your words read back, a quick sound check |
+| “stop” | Stops the answer |
+
+Each language has its own phrases. You can change them and add commands that run your scripts on the settings pages.
+
+## Languages
+
+| Commands and voice | Status |
+| :--- | :--- |
+| English, Russian | Tried on real hardware |
+| German, Italian, Spanish, French | Included, not yet verified |
+
+The interface is available in English and Russian.
+
+## Install
+
+You need Windows 11 x64, a microphone, speakers or headphones, and [LM Studio](https://lmstudio.ai/) with a model for questions and translation (echo, repeat and stop work without it). The app takes about 0.5 GB of disk, and the models about 0.6 GB for one language or 1.2 GB for all six.
+
+1. Download `TamakamoSetup-<version>.exe` from [Releases](https://github.com/Zur13/TamakamoVoiceAssistant/releases) (alpha builds are marked “Pre-release”). It installs for your user only, with no administrator rights and no Python.
+2. The installer is not code-signed yet, so Windows SmartScreen warns about it: choose **More info**, then **Run anyway**. The `.sha256` file next to it lets you check the download.
+3. In the setup wizard, pick your languages; it downloads the models after you confirm, from their original sources, and checks every file.
+4. Start LM Studio's local server with a model loaded and choose it in the wizard's Language model step.
+
+## Privacy
+
+- **What uses the network:** downloading models when you confirm it, and requests to LM Studio, which by default runs on this computer. If you set the address of another machine, your requests go there.
+- **What is stored, on your computer only:** settings, the request and answer history as readable text (you can switch it off or clear it), wake phrase samples if you record them, and a log without request text or answers.
+- **One caveat:** the speech engines use Microsoft's ONNX Runtime, which can log diagnostic events to Windows. The app switches this off where the library allows it. The copy inside sherpa-onnx, which detects speech and the wake phrase, has no such switch, so its events follow your Windows diagnostic data setting.
 
 ## Documents
 
