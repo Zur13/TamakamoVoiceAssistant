@@ -1334,7 +1334,7 @@ src/tamakamo/                    contracts, core, input, commands, history, llm,
                                  components, ui, platform, app; providers/ inside their module
 locales/                         en.json, ru.json
 builtin/, responses/             en, ru, de, it, es, fr .yaml
-catalog/                         catalog.json (generated), overrides.yaml, schema, source snapshots
+catalog/                         catalog.json (generated) from sources.yaml, the hand-kept list
 third_party/speexdsp/            sources and archive checksum
 tools/                           catalog build and check; speexdsp DLL build (MSVC)
 installer/                       installer build script
@@ -1345,7 +1345,7 @@ tests/                           unit and contract tests, boundary check, test p
 
 ### 11.4 Releases
 
-A tag fixes a version. The build takes pinned dependencies (NFR-7), builds the speexdsp DLL (static runtime), the embedded interpreter, packages and installer, computes SHA-256 and publishes to GitHub Releases with notes (REL-2). It is first reproducible by hand from the instructions (REL-3), then runs with the tests in GitHub Actions on Windows (REL-4). Before each release: licence check, catalog build and check (DL-13), echo canceller tests with the built DLL, file list review. A scheduled job compares the catalog with its sources. The app never contacts GitHub by itself. Documentation follows REL-9; the README explains the unsigned-program warning.
+A tag fixes a version. The build takes pinned dependencies (NFR-7), builds the speexdsp DLL (static runtime), the embedded interpreter, packages and installer, computes SHA-256 and publishes to GitHub Releases with notes (REL-2). It is first reproducible by hand from the instructions (REL-3), then runs with the tests in GitHub Actions on Windows (REL-4). Before each release: licence check, catalog build and check (DL-13), echo canceller tests with the built DLL, file list review. In v1 the catalog is built from a hand-kept source list (`catalog/sources.yaml`: the offered components with pinned Hugging Face commits and release URLs), not generated from the upstream model lists; `tools/build_catalog.py` hashes every file from its source, and a weekly workflow repeats it. A scheduled job compares the catalog with its sources. The app never contacts GitHub by itself. Documentation follows REL-9; the README explains the unsigned-program warning.
 
 ## 12. Reuse from the prototype
 
