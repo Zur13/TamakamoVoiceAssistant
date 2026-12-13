@@ -40,7 +40,7 @@ You need:
    uv sync
    ```
 
-2. Download the development models into a folder next to the clone. About 1.1 GB: faster-whisper small for free speech, the Vosk command models of the six command languages and a Piper voice for each of them. The tool installs them through the app's own component manager, which checks every file:
+2. Download the development models into a folder next to the clone. About 1.1 GB: faster-whisper small for free speech, the Vosk command models of the six command languages, a Piper voice for each of them, and what listening needs: Silero VAD, the "Hey Tamakamo" keyword model of sherpa-onnx and the speech embedding that matches your wake phrase samples. The tool installs them through the app's own component manager, which checks every file:
 
    ```
    uv run python tools/dev_models.py --root ..\tamakamo-dev
@@ -56,15 +56,7 @@ You need:
 
 4. For the language model, start LM Studio's local server, load a model and choose it on the Language model page (a step of the wizard).
 
-**Voice listening needs two models more** that the development catalog does not list yet; the release catalog of stage 6 will. They are voice activity detection (Silero VAD, `silero_vad.onnx`) and the keyword spotter that hears "Hey Tamakamo" (the sherpa-onnx keyword-spotting model `sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01`). A speech-embedding model (`speech-embedding.onnx`) adds matching against the wake phrase samples you record in the wizard. Put them in a folder laid out like this and add `--prototype-models <folder>` to the start command:
-
-```
-<folder>\vad\silero_vad.onnx
-<folder>\kws-gigaspeech\sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01\
-<folder>\embedding\speech-embedding.onnx
-```
-
-Without them, the main screen shows what is missing, and text requests from the main screen or the console still work.
+If listening does not start (the main screen says "not configured"), the main screen and the Audio and Wake phrase pages list which models are missing; the Components page shows what is installed. Until listening works, text requests from the main screen or the console still do. The command model is chosen by the command language: with Russian, `vosk-small-ru` must be installed, which step 2 does.
 
 Your settings, commands, scripts, history and wake phrase samples are in `%APPDATA%\Tamakamo`; the log is in `%LOCALAPPDATA%\Tamakamo\logs` and holds no request text, answers or audio.
 

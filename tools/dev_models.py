@@ -25,6 +25,8 @@ from tamakamo.components.manager import ComponentManager
 HF = "https://huggingface.co"
 WHISPER_REPO, WHISPER_REV = "Systran/faster-whisper-small", "536b0662742c02347bc0e980a01041f333bce120"
 PIPER_REPO, PIPER_REV = "rhasspy/piper-voices", "b9110752e0ab85cfcf6fc4606b9a08df4c5c1c25"
+SHERPA = "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
+LOCAL_WAKE_REV = "c7afdec4140319428d91b9895f3a8c1ff6039e9b"
 VOSK = "https://alphacephei.com/vosk/models/"
 VOSK_EN = VOSK + "vosk-model-small-en-us-0.15.zip"
 VOSK_SMALL = [("ru", "ru-RU", "vosk-model-small-ru-0.22"), ("de", "de-DE", "vosk-model-small-de-0.15"),
@@ -55,6 +57,24 @@ COMPONENTS = [
         }
         for _, tag, name in VOSK_SMALL
     ],
+    # What listening needs besides the command model: speech detection, the "Hey Tamakamo" keyword
+    # spotter and, for the samples recorded in the wizard, the speech embedding (all small).
+    {
+        "id": "silero-vad", "kind": "vad", "engine": "silero", "languages": [],
+        "url": SHERPA + "asr-models/silero_vad.onnx",
+        "license": {"class": "attribution", "spdx": "MIT", "source": "Silero VAD, the k2-fsa re-export"},
+    },
+    {
+        "id": "kws-gigaspeech", "kind": "wake_kws", "engine": "sherpa_kws", "languages": [],
+        "url": SHERPA + "kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2", "archive": "tar.bz2",
+        "license": {"class": "attribution", "spdx": "Apache-2.0", "source": "sherpa-onnx kws-models release"},
+    },
+    {
+        "id": "speech-embedding", "kind": "wake_embedding", "engine": "dtw", "languages": [], "revision": LOCAL_WAKE_REV,
+        "url": f"https://raw.githubusercontent.com/st-matskevich/local-wake/{LOCAL_WAKE_REV}/lwake/models/speech-embedding.onnx",
+        "license": {"class": "attribution", "spdx": "Apache-2.0", "source": "Google speech embedding, ONNX conversion by local-wake (MIT)"},
+        "note": "ONNX conversion by the local-wake project (MIT), pinned commit",
+    },
     {
         "id": "piper-ru_ru-denis-medium", "kind": "voice", "engine": "piper", "languages": ["ru-RU"],
         "revision": PIPER_REV,
