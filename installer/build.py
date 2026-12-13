@@ -28,6 +28,8 @@ PYTHON = "3.12"
 DLL = ROOT / "build" / "speexdsp" / "libspeexdsp.dll"
 DATA_FOLDERS = ("locales", "builtin", "responses")
 SKIPPED_PYTHON = ("__pycache__", "test", "tests", "idlelib", "tkinter", "tcl", "turtledemo", "ensurepip")
+GPU_LIBRARIES = ("cudnn*.dll", "cublas*.dll", "cufft*.dll", "cudart*.dll", "nvrtc*.dll")
+"""Never shipped (INS-2, REL-6): CTranslate2's wheel brings a cuDNN stub; a GPU runtime is downloaded."""
 
 
 def run(*args: str, **kwargs: object) -> str:
@@ -56,6 +58,10 @@ def stage() -> None:
     run("uv", "build", "--wheel", "-o", str(BUILD / "dist"), cwd=ROOT)
     wheel = next((BUILD / "dist").glob("tamakamo-*.whl"))
     run("uv", "pip", "install", "--python", python, "--no-deps", str(wheel))
+    for pattern in GPU_LIBRARIES:
+        for library in (STAGE / "python" / "Lib" / "site-packages").rglob(pattern):
+            print(f"not shipped: {library.relative_to(STAGE)}")
+            library.unlink()
     for name in DATA_FOLDERS:
         shutil.copytree(ROOT / name, STAGE / name)
     (STAGE / "catalog").mkdir()

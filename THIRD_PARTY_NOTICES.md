@@ -94,6 +94,15 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
+## Native libraries inside the Python packages
+
+- FFmpeg (in PyAV, `av`): this build includes x264 and x265 and is licensed GPL-2.0-or-later; with libopus
+  and libvpx (BSD-3-Clause), dav1d (BSD-2-Clause), SVT-AV1 (BSD-3-Clause-Clear), libwebp (BSD-3-Clause),
+  libvmaf (BSD-2-Clause-Patent), libiconv (LGPL-2.1-or-later), oneVPL (MIT), zlib (Zlib) and the MinGW-w64
+  runtime libraries (GPL-3.0 with the GCC Runtime Library Exception; winpthreads MIT).
+- OpenBLAS (in NumPy): BSD-3-Clause.
+- Intel OpenMP runtime `libiomp5md.dll` (in CTranslate2): Intel Simplified Software License.
+
 ## Models and voices (downloaded by the user, not part of the app)
 
 The app downloads models from their original sources after the user confirms. Their licences:
