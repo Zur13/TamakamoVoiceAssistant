@@ -33,6 +33,26 @@ jobs:
         shell: powershell
         run: powershell -NoProfile -File tools\build_speexdsp.ps1
       - name: Tests
-        run: uv run pytest -q -rs -p no:cacheprovider
+        id: tests
+        shell: pwsh
+        timeout-minutes: 15
+        env:
+          PYTHONUNBUFFERED: "1"
+        # One line per test; a test stuck for 2 minutes dumps every thread's stack.
+        run: |
+          uv run pytest -v -rs -p no:cacheprovider -o faulthandler_timeout=120 -o faulthandler_exit_on_timeout=true 2>&1 | Tee-Object -FilePath pytest.log
+          exit $LASTEXITCODE
+      - name: Failure summary
+        if: failure() && steps.tests.outcome != 'success'
+        shell: pwsh
+        # Annotations are readable by anyone; the job log needs a sign-in.
+        run: |
+          if (Test-Path pytest.log) {
+            Select-String -Path pytest.log -Pattern '^(FAILED|ERROR) |^E   |Timeout \(' | Select-Object -First 30 |
+              ForEach-Object { "::error::$($_.Line)" }
+            Select-String -Path pytest.log -Pattern 'File "[^"]*(tamakamo|tests)[\\/]' | Select-Object -Last 20 |
+              ForEach-Object { "::error::stack: $($_.Line.Trim())" }
+            Get-Content pytest.log -Tail 8 | ForEach-Object { "::error::tail: $_" }
+          }
       - name: Module boundaries (architecture 3.3)
         run: uv run lint-imports
