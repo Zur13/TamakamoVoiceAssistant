@@ -50,3 +50,20 @@ check examples, the autostart checkbox, Question as the default request type, th
 The built-in sets for German, Italian, Spanish and French (`builtin/*.yaml`) and their standard responses
 (`responses/*.yaml`) pass the structure and phrase-rule tests, and every word of the sets is in its
 command model's vocabulary (V7). How well the phrases are recognised when spoken is a live check.
+
+## Stage 6: installer and release
+
+Built by the "Release" workflow (`tamakamo-installer` artifact); its own checks only confirm that the
+staged app imports and starts. Every scenario below is a live run of the installer.
+
+| Scenario | Automated | Live run |
+|---|---|---|
+| AC-1 First run from the installer | The stage imports and runs on its own (`installer/build.py`); a new profile's wizard proposes everything needed (`test_catalog_shipped.py`) | A standard account without Python, uv, Git or ffmpeg: install without administrator rights, wizard downloads, a spoken request |
+| AC-5 Network off | — | Everything but downloads works |
+| AC-6 LM Studio stopped | `test_voice_loop.py`: standard responses when the model is unavailable | Stop LM Studio during use and start it again |
+| AC-7 Interrupted or damaged download | `test_components.py`: resume and checksum refusal | Cut the network during a wizard download |
+| AC-8 Uninstall with all boxes | `test_uninstall.py`: each box, the models folder only by the app's record, the autostart entry | Uninstall with the three boxes checked; nothing of Tamakamo left in the profile |
+| AC-12 Installer from a fresh clone | The workflow builds from a clean checkout | Build by `docs/build.md` and run AC-1 with it |
+
+Before the first public release: the licence review of the bundled Intel OpenMP runtime (REL-6,
+`THIRD_PARTY_NOTICES.md`), and an upgrade over an older installed version (INS-7).
