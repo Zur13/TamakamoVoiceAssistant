@@ -65,6 +65,15 @@ class WindowsAutostart:
                 pass
             log.info("autostart switched off")
 
+    def remove(self) -> None:
+        """Uninstall: the ``Run`` entry and Windows' record of it (INS-6)."""
+        for path in (self._run_key, self._approved_key):
+            try:
+                with winreg.OpenKey(self._root, path, 0, winreg.KEY_SET_VALUE) as key:
+                    winreg.DeleteValue(key, self._name)
+            except FileNotFoundError:
+                pass
+
     def _read(self, path: str) -> object | None:
         try:
             with winreg.OpenKey(self._root, path, 0, winreg.KEY_QUERY_VALUE) as key:

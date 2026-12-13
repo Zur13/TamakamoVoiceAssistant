@@ -22,6 +22,8 @@ Answers come from a language model and can be wrong.
 - [Requirements](docs/requirements.md): what version 1 must do, with acceptance scenarios.
 - [Architecture](docs/architecture.md): modules, contracts, key flows and the implementation plan.
 - [Contracts](docs/contracts/contracts.md): versioning, time, errors at port boundaries and event delivery for the package `tamakamo.contracts`.
+- [Building](docs/build.md): tests, the speexdsp library, the installer and releases.
+- [Acceptance checklist](docs/acceptance.md): what the tests cover and what needs a run on a real machine.
 
 ## Run from source
 
