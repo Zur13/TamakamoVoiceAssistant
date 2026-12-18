@@ -1,6 +1,6 @@
 [project]
 name = "tamakamo"
-version = "0.1.0a2"
+version = "0.1.0a3"
 description = "Offline voice assistant for Windows 11: wake phrase, voice commands, local LLM and speech"
 readme = "README.md"
 license = "GPL-3.0-or-later"
