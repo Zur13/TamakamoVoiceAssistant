@@ -325,3 +325,14 @@ def test_a_microphone_that_stays_silent_backs_off(monkeypatch) -> None:  # type:
     assert len(opens) >= 4 and gaps[2] > gaps[0] + 0.4  # 0.25, 0.5, 1 s after each silent try
     assert "ok" not in states and states[0] == "busy"  # listed but silent: never shown as working
     source.close()
+
+
+def test_blocks_thrown_away_do_not_move_the_sample_clock() -> None:
+    """``now()`` places the echo reference: it must count what ``read`` delivers, also after a pause."""
+    host = FakeHost()
+    source = WasapiSource(host, lambda: "auto", stream_factory=lambda index: FakeStream(source._callback))  # type: ignore[arg-type]
+    source.open()
+    delivered = read_for(source, 0.3)
+    time.sleep(0.2)  # blocks pile up unread
+    source.close()  # and are thrown away
+    assert delivered <= source.now() <= delivered + 2 * BLOCK

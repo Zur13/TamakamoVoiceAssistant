@@ -108,6 +108,7 @@ allow_indirect_imports = true
 # Listed exceptions (architecture 3.3 rule 4, ARC-12): native libraries loaded by full path inside the
 # provider that uses them.
 ignore_imports = [
+    "tamakamo.input.providers.sherpa_runtime -> ctypes",
     "tamakamo.input.providers.speex -> ctypes",
     "tamakamo.input.providers.speex.** -> ctypes",
     "tamakamo.input.providers.faster_whisper -> ctypes",

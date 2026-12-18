@@ -72,9 +72,11 @@ class VoiceInput:
         ctx: InputContext,
         samples: SampleStore | None = None,
         echo_setting: Callable[[], str] = lambda: "speex",
+        echo_wanted: Callable[[], bool] | None = None,
     ) -> None:
         self._samples = samples
         self._echo_setting = echo_setting
+        self._echo_wanted = echo_wanted or (lambda: str(echo_setting()) != "none")
         self._bus = bus
         self._source = source
         self._echo = echo
@@ -206,8 +208,8 @@ class VoiceInput:
 
     def echo_status(self) -> EchoStatus:
         setting = str(self._echo_setting())
-        running = self._echo.running
-        failed = setting != "none" and not running
+        running = self._echo.selected
+        failed = self._echo_wanted() and not running
         return EchoStatus(setting, running, failed, round(self._echo.lag / 16.0, 1))
 
     def set_canceller(self, canceller: Any) -> None:

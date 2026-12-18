@@ -21,6 +21,7 @@ import sherpa_onnx
 from tamakamo.contracts.descriptors import ProviderDescriptor, SettingSpec
 from tamakamo.contracts.errors import ProviderError
 from tamakamo.contracts.input import SAMPLE_RATE
+from tamakamo.input.providers import sherpa_runtime
 
 log = logging.getLogger(__name__)
 
@@ -57,6 +58,7 @@ class SileroVad:
     """``Vad``; thread-safe."""
 
     def __init__(self, model: Path, *, threshold: float = 0.5, min_speech_s: float = 0.1, min_silence_s: float = 0.1) -> None:
+        sherpa_runtime.require()
         config = sherpa_onnx.VadModelConfig()
         config.silero_vad.model = str(model)
         config.silero_vad.threshold = float(threshold)

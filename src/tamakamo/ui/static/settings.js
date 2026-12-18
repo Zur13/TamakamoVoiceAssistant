@@ -91,10 +91,7 @@
     fillDevices($("output-device"), t("ui.audio.default_output"), a.output.devices, a.output.setting);
     $("output-current").textContent = t("ui.audio.in_use", { device: deviceText(a.output.current) });
     $("audio-output-missing").hidden = !(a.output.current && a.output.current.missing);
-    $("echo-enabled").checked = a.echo.setting === "speex";
-    $("echo-state").textContent = a.echo.active
-      ? t("ui.audio.echo_active", { delay: Math.round(a.echo.delay_ms) })
-      : t(a.echo.failed ? "ui.audio.echo_failed" : "ui.audio.echo_off");
+    renderEcho(a);
     $("other-mode").value = a.other_apps.mode;
     $("duck-level").value = Math.round(a.other_apps.duck_level * 100);
     $("duck-value").textContent = Math.round(a.other_apps.duck_level * 100) + " %";
@@ -102,6 +99,30 @@
     const error = $("other-error");
     error.hidden = !a.other_apps.last_error;
     error.textContent = a.other_apps.last_error ? t("ui.audio.other_error", { error: a.other_apps.last_error }) : "";
+  }
+
+  // RUN-11: the global switch, and below it the choice for the output device in use.
+  function renderEcho(a) {
+    const enabled = a.echo.setting === "speex";
+    const device = a.echo_device;
+    const known = !!(device && device.name);
+    $("echo-enabled").checked = enabled;
+    $("echo-device-row").hidden = !enabled || !known;
+    if (known) {
+      $("echo-device-label").textContent = t("ui.audio.echo_for", { device: device.name });
+      $("echo-device").replaceChildren(
+        el("option", { value: "auto", text: t(device.automatic ? "ui.audio.echo_auto_on" : "ui.audio.echo_auto_off") }),
+        el("option", { value: "on", text: t("ui.audio.echo_choice_on") }),
+        el("option", { value: "off", text: t("ui.audio.echo_choice_off") }));
+      $("echo-device").value = device.choice;
+      $("echo-device").dataset.device = device.name;
+    }
+    let state = "ui.audio.echo_off";
+    if (enabled && known && !device.on) state = "ui.audio.echo_device_off";
+    else if (a.echo.failed) state = "ui.audio.echo_failed";
+    else if (a.echo.active) state = known && device.delay_ms !== null ? "ui.audio.echo_measured" : "ui.audio.echo_active";
+    else if (enabled && !a.configured) state = null;  // not listening yet: the notice above says why
+    $("echo-state").textContent = state ? t(state, { delay: known ? Math.round(device.delay_ms) : 0 }) : "";
   }
 
   async function loadAudio() {
@@ -505,11 +526,10 @@
     return el("div", { class: "command-row" + (enabled ? "" : " disabled") },
       el("div", { class: "command-head" },
         el("strong", { text: r.title || r.id }),
-        el("span", { class: "response-code", text: r.id }),
         r.builtin ? el("span", { class: "badge small-badge status-ok", text: t("ui.commands.builtin") }) : null,
         !enabled ? el("span", { class: "badge small-badge", text: t("ui.commands.disabled") }) : null,
         item.ready ? el("span", { class: "badge small-badge status-warning", title: readyText(item.ready), text: t("ui.commands.not_ready") }) : null,
-        el("span", { class: "hint", text: t("ui.commands.type." + ((r.action || {}).type || "")) }),
+        el("span", { class: "command-type", text: t("ui.commands.type_of", { type: t("ui.commands.type." + ((r.action || {}).type || "")) }) }),
         el("span", { class: "row-tools" }, ...tools)),
       el("div", { class: "chips" }, ...(phrases.length ? phrases.map((p) =>
         el("span", { class: "chip" + (item.single_word.includes(p) ? " single" : ""), title: item.single_word.includes(p) ? t("ui.commands.single_word") : "", text: p }))
@@ -555,7 +575,6 @@
     return el("div", { class: "command-row" },
       el("div", { class: "command-head" },
         el("strong", { text: s.title }),
-        el("span", { class: "response-code", text: s.id }),
         s.state ? el("span", { class: "badge small-badge status-warning", text: t("ui.scripts.state." + s.state) }) : null,
         s.running ? el("span", { class: "badge small-badge status-ok", text: t("ui.scripts.running") }) : null,
         el("span", { class: "row-tools" }, ...tools)),
@@ -1335,6 +1354,11 @@
     checkTarget = checks.echo.passed ? "llm" : "echo";
   }
 
+  function commandName(id) {
+    const c = checkCommands && checkCommands.commands.find((x) => x.record.id === id);
+    return (c && c.record.title) || id;
+  }
+
   function commandType(id) {
     const c = checkCommands && checkCommands.commands.find((x) => x.record.id === id);
     return c ? (c.record.action || {}).type || "" : "";
@@ -1360,7 +1384,7 @@
       if (m.aborted) return failStage(kind, "command", t("ui.check.aborted"));
       if (!m.command_id) return failStage(kind, "command", t("ui.check.not_recognised"));
       const wanted = kind === "echo" ? m.command_id === "echo" : commandType(m.command_id).startsWith("llm.");
-      if (!wanted) return failStage(kind, "command", t("ui.check.other_command", { command: m.command_id }));
+      if (!wanted) return failStage(kind, "command", t("ui.check.other_command", { command: commandName(m.command_id) }));
       c.states.command = "ok";
       if (!m.data) return failStage(kind, "data", m.data_error ? t("response.code.recognition_failed") : t("response.code.no_data"));
       c.states.data = "ok";
@@ -1426,6 +1450,8 @@
       api("POST", "/api/listening", { paused: false }).then(loadAudio).catch(Tk.showError));
     $("echo-enabled").addEventListener("change", (e) =>
       saveAudio({ echo_canceller: e.target.checked ? "speex" : "none" }).catch(Tk.showError));
+    $("echo-device").addEventListener("change", (e) =>
+      saveAudio({ echo_device: { name: e.target.dataset.device, choice: e.target.value } }).catch(Tk.showError));
     $("other-mode").addEventListener("change", (e) => saveAudio({ other_apps: { mode: e.target.value } }).catch(Tk.showError));
     $("duck-level").addEventListener("input", (e) => ($("duck-value").textContent = e.target.value + " %"));
     $("duck-level").addEventListener("change", (e) =>

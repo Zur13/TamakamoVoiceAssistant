@@ -100,7 +100,10 @@ class WasapiSource:
     def now(self) -> int:
         with self._counts:
             since = time.monotonic() - self._last_block
-            return self._received + int(min(since, BLOCK / SAMPLE_RATE) * SAMPLE_RATE)
+            # Counted like the blocks read: one thrown away (close, full queue) must not move the clock,
+            # or the echo reference slides away from the microphone samples.
+            waiting = self._captured + self._queue.qsize() * BLOCK
+            return waiting + int(min(since, BLOCK / SAMPLE_RATE) * SAMPLE_RATE)
 
     # --- control ------------------------------------------------------------------------------------
 

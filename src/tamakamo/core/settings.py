@@ -85,6 +85,7 @@ SETTINGS_SCHEMA = Obj(
                 "input_device": _DEVICE,
                 "output_device": _DEVICE,
                 "echo_canceller": Str(default="speex"),
+                "echo_devices": MapOf(value=Str(choices=("on", "off"))),  # by output device; absent: by its type
                 "other_apps": Obj(
                     {
                         "mode": Str(default="duck", choices=("none", "duck", "pause")),

@@ -174,6 +174,7 @@ class SettingsApi:
             "output": {"setting": chosen("audio.output_device"), "devices": outputs, "current": current["output"]},
             "echo": asdict(echo) if echo is not None else {"setting": get("audio.echo_canceller", "speex"),
                                                            "active": False, "failed": False, "delay_ms": 0.0},
+            "echo_device": self.b.echo_device() if self.b.echo_device is not None else None,
             "other_apps": {"mode": get("audio.other_apps.mode", "duck"),
                            "duck_level": get("audio.other_apps.duck_level", 0.2),
                            "last_error": self.b.other_audio_error()},
@@ -196,6 +197,17 @@ class SettingsApi:
             if body["echo_canceller"] not in ("speex", "none"):
                 return _bad("echo_canceller")
             changes["audio.echo_canceller"] = body["echo_canceller"]
+        device = body.get("echo_device")
+        if device is not None:
+            choices = dict(self.b.settings.get("audio.echo_devices", {}) or {})
+            name = device.get("name") if isinstance(device, dict) else None
+            listed = {d.name for d in devices if d.kind == "output"} | set(choices)
+            if not isinstance(name, str) or name not in listed or device.get("choice") not in ("auto", "on", "off"):
+                return _bad("echo_device")
+            choices.pop(name, None)
+            if device["choice"] != "auto":
+                choices[name] = device["choice"]
+            changes["audio.echo_devices"] = choices
         other = body.get("other_apps")
         if other is not None:
             if not isinstance(other, dict):

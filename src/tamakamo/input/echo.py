@@ -8,26 +8,59 @@ first block, plus the stored offset of this microphone/output pair. It feeds mic
 frame by frame to the ``echo_canceller`` provider and hands the pipeline ``detect``, ``speech`` and the
 raw microphone at the same positions; ``lag`` is the canceller's delay.
 
-Without a canceller (setting ``none``, or the speexdsp library missing or failing) ``detect`` and
-``speech`` are the raw microphone and ``lag`` is 0: a canceller failure never stops listening.
-Delay estimation and ``echo.json`` follow with the speexdsp wrapper.
+Without a canceller (setting ``none``, a device without an echo, or the speexdsp library missing or
+failing) ``detect`` and ``speech`` are the raw microphone and ``lag`` is 0: a canceller failure never
+stops listening. While the canceller runs, the delay of the echo is measured from each long enough
+playback (``echo_delay``) and the reference is placed for the microphone and output in use.
 """
 
 import logging
 import threading
+from collections.abc import Callable
+from dataclasses import dataclass, field
 
 import numpy as np
 
 from tamakamo.contracts.common import Clock
 from tamakamo.contracts.input import SAMPLE_RATE, AudioFrame, AudioSource, EchoCanceller
+from tamakamo.input.echo_delay import HEAD_S, SEARCH_S, EchoPlacements, estimate_delay
 
 log = logging.getLogger(__name__)
 
 REFERENCE_SECONDS = 20
+NO_ECHO_FORMS = frozenset({"headphones", "headset"})
+
+
+def echo_by_default(form: str) -> bool:
+    """Whether a playback device of this form needs echo cancellation when the user has not chosen."""
+    return form not in NO_ECHO_FORMS
+
+
+def echo_wanted(setting: str, choice: str | None, form: str) -> bool:
+    """RUN-11, per output device: the global switch first, then the user's choice for this device
+    (``on`` or ``off``), else its form."""
+    if setting != "speex":
+        return False
+    return choice == "on" if choice in ("on", "off") else echo_by_default(form)
+
+
+def _in_background(work: Callable[[], None]) -> None:
+    threading.Thread(target=work, name="echo-delay", daemon=True).start()
+
+
+@dataclass
+class _Measurement:
+    """One playback being compared with the microphone from its start mark."""
+
+    pair: tuple[str, str]
+    mark: int
+    pad_ms: float
+    head: list[np.ndarray] = field(default_factory=list)
+    size: int = 0
 
 
 class _Reference:
-    """Reference samples addressed by microphone position; zeros where nothing played."""
+    """Samples addressed by microphone position; zeros where nothing was written."""
 
     def __init__(self, capacity: int) -> None:
         self._buf = np.zeros(capacity, dtype=np.float32)
@@ -50,16 +83,24 @@ class _Reference:
         self._buf[idx] = 0.0  # consumed: a position is read once
         return out
 
+    def peek(self, begin: int, end: int) -> np.ndarray:
+        return self._buf[np.arange(begin, end) % self._capacity].copy()
+
 
 class EchoStage:
     """Contracts ``PipelineAudio`` and ``PlaybackListener``."""
 
     def __init__(self, source: AudioSource, clock: Clock, canceller: EchoCanceller | None = None,
-                 offset: int = 0) -> None:  # fmt: skip
+                 offset: int = 0, placements: EchoPlacements | None = None,
+                 background: Callable[[Callable[[], None]], None] = _in_background) -> None:  # fmt: skip
         self._source = source
         self._clock = clock
         self._canceller = canceller
         self._offset = offset
+        self._placements = placements
+        self._background = background
+        self._heard = _Reference(REFERENCE_SECONDS * SAMPLE_RATE)  # the raw microphone, for the delay
+        self._measurements: dict[str, _Measurement] = {}
         self._lock = threading.Lock()
         self._reference = _Reference(REFERENCE_SECONDS * SAMPLE_RATE)
         self._playbacks: dict[str, list[int]] = {}  # playback id -> [start position, next position]
@@ -75,6 +116,14 @@ class EchoStage:
     @property
     def running(self) -> bool:
         return self._canceller is not None and not self.failed
+
+    @property
+    def selected(self) -> bool:
+        """A canceller is in place or about to be: the switch waits for the audio thread's next read,
+        which does not come while the microphone is closed."""
+        with self._lock:
+            swap = self._swap
+        return swap[0] is not None if swap is not None else self.running
 
     # --- PipelineAudio ------------------------------------------------------------------------------
 
@@ -101,6 +150,9 @@ class EchoStage:
         raw = np.asarray(block.samples, dtype=np.float32)
         position = self._position
         self._position += raw.size
+        if self._placements is not None:
+            self._heard.write(position, raw)
+            self._measure(self._position)
         if not self.running:
             if self._pending.size:  # the canceller just failed: release what it held
                 raw = np.concatenate((self._pending, raw))
@@ -133,6 +185,7 @@ class EchoStage:
         """A device switch, a reopen or lost blocks (sections 6.11, 6.13)."""
         with self._lock:
             self._playbacks.clear()
+            self._measurements.clear()
         if self._canceller is not None and not self.failed:
             self._canceller.reset()
 
@@ -149,10 +202,19 @@ class EchoStage:
     # --- PlaybackListener ---------------------------------------------------------------------------
 
     def started(self, playback_id: str, device: str, device_time: float | None = None) -> int:
+        offset, pad_ms = self._offset, 0.0
+        microphone = str(getattr(self._source, "device", ""))
+        measure = self._placements is not None and self.running
+        if measure and self._placements is not None:
+            stored = self._placements.get(microphone, device)
+            if stored.delay_ms is not None:
+                offset, pad_ms = round(stored.offset_ms * SAMPLE_RATE / 1000), stored.pad_ms
         with self._lock:
-            start = self._source.now() + self._offset
-            self._playbacks[playback_id] = [start, start]
-        return 0
+            mark = self._source.now()
+            self._playbacks[playback_id] = [mark + offset, mark + offset]
+            if measure:
+                self._measurements[playback_id] = _Measurement((microphone, device), mark, pad_ms)
+        return round(pad_ms * SAMPLE_RATE / 1000)
 
     def chunk(self, playback_id: str, samples: np.ndarray) -> None:
         with self._lock:
@@ -161,6 +223,10 @@ class EchoStage:
                 return
             self._reference.write(placement[1], np.asarray(samples, dtype=np.float32))
             placement[1] += samples.size
+            measurement = self._measurements.get(playback_id)
+            if measurement is not None and measurement.size < int(HEAD_S * SAMPLE_RATE):
+                measurement.head.append(np.array(samples, dtype=np.float32))
+                measurement.size += samples.size
 
     def stopped(self, playback_id: str, played: int) -> None:
         with self._lock:
@@ -169,3 +235,23 @@ class EchoStage:
                 return
             start, written = placement
             self._reference.clear(start + played, written)  # the reference ends where the sound did
+            if played < int(HEAD_S * SAMPLE_RATE):
+                self._measurements.pop(playback_id, None)  # too short to measure
+
+    def _measure(self, heard_to: int) -> None:
+        """Audio thread: hand on every playback whose echo must have been heard by now."""
+        head_size, tail = int(HEAD_S * SAMPLE_RATE), int((HEAD_S + SEARCH_S) * SAMPLE_RATE)
+        with self._lock:
+            ready = [key for key, m in self._measurements.items() if m.size >= head_size and heard_to >= m.mark + tail]
+            due = [self._measurements.pop(key) for key in ready]
+        for measurement in due:
+            reference = np.concatenate(measurement.head)[:head_size]
+            heard = self._heard.peek(measurement.mark, measurement.mark + tail)
+            self._background(lambda m=measurement, r=reference, h=heard: self._estimate(m, r, h))
+
+    def _estimate(self, measurement: _Measurement, reference: np.ndarray, heard: np.ndarray) -> None:
+        found = estimate_delay(reference, heard)
+        if found is None:
+            log.debug("echo delay: no clear echo in this playback")
+        elif self._placements is not None:
+            self._placements.add(*measurement.pair, found[0], measurement.pad_ms)

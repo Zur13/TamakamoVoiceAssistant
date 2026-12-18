@@ -275,3 +275,82 @@ def test_the_app_switches_onnx_telemetry_off_at_start(tmp_path: Path, monkeypatc
     app.stop()
     assert calls == ["off", "at start"]
 
+
+
+def test_a_listening_engine_that_fails_at_start_leaves_the_app_running(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    def fail(self: App) -> None:
+        raise RuntimeError("model refused")
+
+    monkeypatch.setattr(App, "_start_input", fail)
+    paths = AppPaths(ROOT, tmp_path / "settings", tmp_path / "local")
+    app = App(AppOptions(paths, catalog_file=tmp_path / "none.json", models_dir=tmp_path / "models",
+                         player=FakePlayer(FakeSynth()), other_audio=NoOtherAudio(), hotkeys=False, watch_devices=False))  # fmt: skip
+    app.start()
+    try:
+        assert app.voice is None and app.app_state.current() == "not_configured"
+    finally:
+        app.stop()
+
+
+def test_an_empty_installation_is_recognised_for_the_wizard(tmp_path: Path) -> None:
+    installed: list[str] = []
+    paths = AppPaths(ROOT, tmp_path / "settings", tmp_path / "local")
+    app = App(AppOptions(paths))
+    app.models = lambda kind, language: [tmp_path] if kind in installed else []
+    assert app.no_models_installed()
+    installed.append("voice")
+    assert not app.no_models_installed()
+
+
+def test_built_in_titles_follow_the_interface_language_at_start(tmp_path: Path) -> None:
+    paths = AppPaths(ROOT, tmp_path / "settings", tmp_path / "local")
+    options = AppOptions(paths, catalog_file=tmp_path / "none.json", models_dir=tmp_path / "models",
+                         player=FakePlayer(FakeSynth()), other_audio=NoOtherAudio(), hotkeys=False, watch_devices=False)  # fmt: skip
+
+    def titles() -> dict[str, str]:
+        app = App(options)
+        app.start()
+        try:
+            return {command.id: command.title for command in app.commands_file.current.commands}
+        finally:
+            app.stop()
+
+    assert titles()["echo"] == "Echo"
+    paths.settings_file.write_text("version: 1\nui:\n  language: ru\n", encoding="utf-8")
+    assert titles()["echo"] == "Эхо"
+    paths.commands_file.write_text(paths.commands_file.read_text(encoding="utf-8").replace("title: Эхо", "title: My echo"),
+                                   encoding="utf-8")  # fmt: skip
+    assert titles()["echo"] == "My echo"  # a title the user chose stays
+
+
+def test_echo_cancellation_switches_with_the_output_device(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from types import SimpleNamespace
+
+    from tamakamo.app import wiring
+
+    paths = AppPaths(ROOT, tmp_path / "settings", tmp_path / "local")
+    app = App(AppOptions(paths, catalog_file=tmp_path / "none.json", models_dir=tmp_path / "models",
+                         player=FakePlayer(FakeSynth()), other_audio=NoOtherAudio(), hotkeys=False, watch_devices=False))  # fmt: skip
+    app.start()
+    try:
+        device = SimpleNamespace(name="Speakers")
+        app.player = SimpleNamespace(device=lambda: device)  # type: ignore[assignment]
+        forms = {"Speakers": "speakers", "Earbuds": "headphones"}
+        monkeypatch.setattr(app.audio_host, "output_form", lambda name: forms[name])
+        monkeypatch.setattr(wiring.speex, "create", lambda library: "canceller")
+        switched: list[object] = []
+        app._echo = SimpleNamespace(set_canceller=switched.append)  # type: ignore[assignment]
+        app._apply_echo()
+        device.name = "Earbuds"  # connected: Windows made them the default
+        app._apply_echo()
+        app._apply_echo()  # nothing changed: nothing is rebuilt
+        assert switched == ["canceller", None]
+        app.settings.update({"audio.echo_devices": {"Earbuds": "on"}})
+        wait_for(lambda: switched == ["canceller", None, "canceller"])
+        device.name = "Speakers"
+        app._apply_echo()
+        assert app.echo_device()["on"] and len(switched) == 3
+    finally:
+        app._echo = None
+        app.stop()
+

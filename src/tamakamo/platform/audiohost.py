@@ -21,6 +21,7 @@ from ctypes import wintypes
 from tamakamo.contracts.core import EventBus
 from tamakamo.contracts.events import AudioDevicesChanged
 from tamakamo.contracts.platform import AudioDeviceInfo, AudioStreamHolder
+from tamakamo.platform.endpoints import output_forms
 
 log = logging.getLogger(__name__)
 
@@ -104,6 +105,9 @@ class PortAudioHost:
                 if (name is None and index == default) or (name is not None and dev["name"] == name):
                     return index, dev["name"], index == default
             return None
+
+    def output_form(self, name: str) -> str:
+        return output_forms().get(name, "")
 
     def subscribe(self, holder: AudioStreamHolder) -> None:
         with self._lock:

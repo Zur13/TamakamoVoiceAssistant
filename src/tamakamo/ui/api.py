@@ -53,6 +53,8 @@ class UiBackends:
     autostart: Autostart | None = None
     open_uri: Callable[[str], None] = lambda uri: None
     audio_devices: Callable[[], list[AudioDeviceInfo]] = lambda: []
+    echo_device: Callable[[], dict[str, Any]] | None = None
+    """RUN-11: echo cancellation for the output device in use (name, choice, automatic, on)."""
     other_audio_error: Callable[[], str | None] = lambda: None
     hotkey_binding: Callable[[str], str | None] | None = None
     """The combination working now for an action, None while inactive."""

@@ -54,6 +54,11 @@ class AudioHost(Protocol):
         next ``reinitialize``."""
         ...
 
+    def output_form(self, name: str) -> str:
+        """The kind of playback endpoint ``name`` ("speakers", "headphones", "headset", "display" ...);
+        empty when Windows does not say."""
+        ...
+
     def subscribe(self, holder: AudioStreamHolder) -> None: ...
 
     def reinitialize(self) -> None:

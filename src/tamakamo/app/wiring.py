@@ -48,7 +48,8 @@ from tamakamo.core.registry import ProviderRegistry
 from tamakamo.core.responses import ResponseFiles
 from tamakamo.core.settings import SettingsStore
 from tamakamo.history import HistoryFile
-from tamakamo.input.echo import EchoStage
+from tamakamo.input.echo import EchoStage, echo_by_default, echo_wanted
+from tamakamo.input.echo_delay import EchoPlacements
 from tamakamo.input.gpu_probe import GpuProbe, ProbeVersions
 from tamakamo.input.pipeline import Engines, PhraseCommandDataPipeline
 from tamakamo.input.providers import dtw, sherpa_kws, silero, speex, vosk
@@ -200,6 +201,9 @@ class App:
         self.ui_api: UiApi | None = None
         self._closers: list[Callable[[], None]] = []
         self._input_lock = threading.RLock()
+        self._echo_lock = threading.Lock()  # never held with the input lock: device changes hold PortAudio's
+        self._echo_on: bool | None = None
+        self.echo_placements = EchoPlacements(options.paths.echo_file)
         self._source: Any = None
         self._echo: EchoStage | None = None
         self._pipeline: Any = None
@@ -267,7 +271,7 @@ class App:
         self._start_commands()
         self._assign_voices()
         self._start_output()
-        self._start_input()
+        self._start_input_safely()
 
         self.app_state = AppStateTracker(self.bus, configured=lambda: self.voice is not None)
         self.app_state.start()
@@ -342,6 +346,31 @@ class App:
             missing.append("wake_kws")
         return missing
 
+    def echo_device(self) -> dict[str, Any]:
+        """Echo cancellation for the output device in use: what the user chose, what "auto" gives, and
+        what applies (RUN-11)."""
+        get = self.settings.get
+        name = self.player.device().name
+        form = self.audio_host.output_form(name) if name else ""
+        choice = (get("audio.echo_devices", {}) or {}).get(name, "auto")
+        microphone = str(getattr(self._source, "device", "") or "")
+        return {"name": name, "form": form, "choice": choice, "automatic": echo_by_default(form),
+                "on": echo_wanted(str(get("audio.echo_canceller", "speex")), choice, form),
+                "delay_ms": self.echo_placements.get(microphone, name).delay_ms}  # fmt: skip
+
+    def _apply_echo(self) -> None:
+        """Follow the output device and the settings: the canceller runs only where there is an echo."""
+        with self._echo_lock:
+            if self._echo is None:
+                return
+            wanted = self.echo_device()["on"]
+            if wanted == self._echo_on:
+                return
+            canceller = speex.create(self.paths.speexdsp_dll) if wanted else None
+            self._echo.set_canceller(canceller)
+            self._echo_on = wanted
+        log.info("echo cancellation %s for the output device in use", "on" if wanted else "off")
+
     def _start_ui(self) -> None:
         """The local pages: server, live updates and the page API over the admin ports (D5)."""
         autostart = None
@@ -356,7 +385,7 @@ class App:
             input=self.voice, output=self.speech, commands=self.dispatcher, command_list=commands,
             submit_text=self.text.submit if self.text is not None else None,
             history=self.history, autostart=autostart, open_uri=open_uri,
-            audio_devices=self.audio_host.devices, other_audio_error=self.other_audio.last_error,
+            audio_devices=self.audio_host.devices, echo_device=self.echo_device, other_audio_error=self.other_audio.last_error,
             hotkey_binding=self.hotkeys.binding if self.hotkeys is not None else None,
             bind_hotkey=self.hotkeys.bind if self.hotkeys is not None else None,
             log_tail=self.log.tail, system_check=lambda: pages.system_check(self),
@@ -409,6 +438,7 @@ class App:
         self.commands_file = CommandsFile(self.paths.commands_file)
         self.commands_file.load(builtin_commands(self.builtin, language, titles))
         self.commands_file.add_builtin_phrases(builtin_commands(self.builtin, language, titles), language)  # LNG-9
+        self._retitle_builtins()  # also when the interface language changed while the app was not running
         self.scripts = ScriptsFile(self.paths.scripts_file)
         self.scripts.load()
         self.script_runner = ScriptRunner(self.process_runner)
@@ -472,7 +502,8 @@ class App:
 
     def _start_output(self) -> None:
         get = self.settings.get
-        self.player = self.options.player or Player(self.audio_host, lambda: get("audio.output_device", "auto"), clock=self.clock)
+        self.player = self.options.player or Player(self.audio_host, lambda: get("audio.output_device", "auto"),
+                                                    clock=self.clock, on_device_change=lambda _: self._apply_echo())  # fmt: skip
         if self.options.player is None:
             self.audio_host.subscribe(self.player)
             self._closers.append(self.player.close)
@@ -514,8 +545,10 @@ class App:
         engines = Engines(silero.create({}, vad_dirs[0]), silero.create({}, vad_dirs[0]), detectors, recognizer, data)
         if self._source is None:  # the microphone and the echo stage live as long as the app (they are registered)
             self._source = self.options.audio_source or WasapiSource(self.audio_host, lambda: get("audio.input_device", "auto"))
-            canceller = speex.create(self.paths.speexdsp_dll) if get("audio.echo_canceller", "speex") == "speex" else None
-            self._echo = EchoStage(self._source, self.clock, canceller)
+            with self._echo_lock:
+                self._echo_on = self.echo_device()["on"]
+                canceller = speex.create(self.paths.speexdsp_dll) if self._echo_on else None
+                self._echo = EchoStage(self._source, self.clock, canceller, placements=self.echo_placements)
             if hasattr(self.player, "subscribe"):
                 self.player.subscribe(self._echo)
             self._closers.append(self._stop_input)
@@ -529,7 +562,8 @@ class App:
             mic_state=lambda: self.voice.mic if self.voice else "ok", engines=lambda: engines,
         )  # fmt: skip
         self.voice = VoiceInput(self.bus, source, echo, pipeline, ctx, samples=SampleStore(self.paths.wake_samples_dir),
-                                echo_setting=lambda: str(get("audio.echo_canceller", "speex")))  # fmt: skip
+                                echo_setting=lambda: str(get("audio.echo_canceller", "speex")),
+                                echo_wanted=lambda: bool(self._echo_on))  # fmt: skip
         if hasattr(source, "_on_state"):
             source._on_state = self.voice.on_mic_state
         self._pipeline = pipeline
@@ -553,16 +587,24 @@ class App:
             if self._stopping:
                 return
             self._stop_input()
-            try:
-                self._start_input()
-            except Exception:  # noqa: BLE001 - a model that fails to load leaves the app not configured
-                log.exception("listening could not be rebuilt")
-                self.voice = None
+            self._start_input_safely()
             if self.ui_api is not None:
                 self.ui_api.b.input = self.voice
         log.info("listening rebuilt (%s); listening: %s", reason, self.voice is not None)
         if getattr(self, "app_state", None) is not None:
             self.app_state.refresh()
+
+    def _start_input_safely(self) -> None:
+        try:
+            self._start_input()
+        except Exception:  # noqa: BLE001 - a model that fails to load leaves the app not configured
+            log.exception("listening could not be started")
+            self.voice = None
+
+    def no_models_installed(self) -> bool:
+        """A new installation, also one that found the settings of an earlier run."""
+        kinds = ("vad", "command_recognizer", "wake_embedding", "wake_kws", "data_recognizer", "voice")
+        return not any(self.models(kind, None) for kind in kinds)
 
     def _restart_input_soon(self, reason: str, delay_s: float = 1.5) -> None:
         """Several components installed in a row give one rebuild."""
@@ -727,9 +769,8 @@ class App:
             self.voice.reopen()
         if "audio.output_device" in keys and hasattr(self.player, "reopen"):
             self.player.reopen()
-        if "audio.echo_canceller" in keys and self.voice is not None:
-            wanted = get("audio.echo_canceller", "speex") == "speex"
-            self.voice.set_canceller(speex.create(self.paths.speexdsp_dll) if wanted else None)
+        if keys & {"audio.echo_canceller", "audio.output_device"} or any(k.startswith("audio.echo_devices") for k in keys):
+            self._apply_echo()
         if "llm.model" in keys and self.llm is not None:
             self.llm.set_model(str(get("llm.model", "")))
             if get("llm.model"):

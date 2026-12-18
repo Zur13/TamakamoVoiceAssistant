@@ -135,7 +135,7 @@ Input and output do not know each other. `commands` knows nothing about audio (A
 1. A module imports only `contracts`, `core` and its own code. A need for another module is a port in `contracts`, implemented by the providing module and injected by `app`.
 2. Only `app` knows all modules and providers.
 3. Only `app` imports `ui`; nothing imports `app`.
-4. Windows API calls happen only in `platform`, other apps' audio sessions and media controls included; processes start only through `ProcessRunner` (ARC-12). Listed exceptions, also listed in the boundary check: native libraries loaded by full path with `ctypes` inside the provider that uses them, namely the speexdsp wrapper (`speex` in `input`) and the cuBLAS loader of `faster_whisper` (it must run in the recognising process, the probe child included, before `ctranslate2` is imported).
+4. Windows API calls happen only in `platform`, other apps' audio sessions and media controls included; processes start only through `ProcessRunner` (ARC-12). Listed exceptions, also listed in the boundary check: native libraries loaded by full path with `ctypes` inside the provider that uses them, namely the speexdsp wrapper (`speex` in `input`), the cuBLAS loader of `faster_whisper` (it must run in the recognising process, the probe child included, before `ctranslate2` is imported) and `sherpa_runtime`, which loads the `onnxruntime.dll` shipped with sherpa-onnx before that package is imported: Windows has an older copy in System32, and a process that binds it crashes.
 5. An exception at a port boundary becomes an error event or an error result; it never crosses the boundary.
 6. No module imports extension code; a future extension is data plus a separate process.
 
@@ -199,6 +199,7 @@ audio:
   input_device: auto                # microphone (FRS-3): auto = Windows default, followed; or {name: "<full WASAPI endpoint name>", hostapi: "Windows WASAPI"}
   output_device: auto               # FRS-3, D31: auto = Windows default output device, followed; or {name: "<full WASAPI endpoint name>", hostapi: "Windows WASAPI"}
   echo_canceller: speex             # speex or none (RUN-11)
+  echo_devices: {}                  # RUN-11: by output device name, on or off; absent: by the device's type
   other_apps: {mode: duck, duck_level: 0.2}   # RUN-13: none, duck or pause; duck_level: share of their volume other apps keep
 cues:                               # RUN-3: non-verbal sounds, all on by default
   volume: 0.5                       # common cue volume, relative to the answer volume
@@ -1156,7 +1157,9 @@ During an open intake `detect` keeps the source it had at the trigger, so the ba
 
 **Failures.** A missing library or a processing error: the app listens on the raw microphone, logs the cause and shows the state on the Audio and System check pages; the tray does not show "error"; nothing is blocked; a retry happens at the next start or settings change. A crash inside the DLL cannot be caught and ends the process (accepted risk, NFR-5).
 
-**Setting, log, diagnostics.** `audio.echo_canceller` (`speex` or `none`) is the checkbox "Subtract the app's own sound from the microphone", shown with the state and the estimated delay. The log records state, errors, delay estimates, offset changes and resets, without audio. Diagnostic recording (SEC-2) saves the raw microphone and the placed reference with reset marks; "Delete all" removes them.
+**Per output device.** The canceller runs only where there is an echo. `audio.echo_canceller` is the switch for all devices; `audio.echo_devices` holds the user's `on` or `off` for a device; without an entry the form factor Windows reports decides (`AudioHost.output_form`): off for headphones and headsets, on otherwise, Bluetooth speakers and monitors included. `app` applies this when the player moves to another device (a change of the Windows default included) and when the settings change, by giving `EchoStage` a canceller or none.
+
+**Setting, log, diagnostics.** `audio.echo_canceller` (`speex` or `none`) is the checkbox "Subtract the app's own sound from the microphone", with the choice for the output in use below it, the state and the measured delay. The log records state, errors, delay estimates, offset changes and resets, without audio. Diagnostic recording (SEC-2) saves the raw microphone and the placed reference with reset marks; "Delete all" removes them.
 
 ### 6.14 Other apps' sound during a request
 

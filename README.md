@@ -17,13 +17,19 @@ For Windows 11 · English, Russian, German, Italian, Spanish and French · GPL-3
 
 ---
 
-Keep your hands on your work and ask out loud:
+Keep your hands on your work and ask out loud. The model you loaded in [LM Studio](https://lmstudio.ai/) answers, and you hear it spoken:
 
 > **You:** Hey Tamakamo, question: what is the capital of Italy?<br>
-> **Tamakamo:** *answers aloud, using the model you loaded in [LM Studio](https://lmstudio.ai/)*<br>
+> **Tamakamo:** The capital of Italy is Rome.
+>
 > **You:** Hey Tamakamo, translate into German: where is the station?<br>
+> **Tamakamo:** Wo ist der Bahnhof?
+>
 > **You:** Hey Tamakamo, explain more.<br>
-> **You:** Hey Tamakamo, stop.
+> **Tamakamo:** “Bahnhof” means a railway station. “Wo ist …?” is the usual way to ask where…
+>
+> **You:** Hey Tamakamo, stop.<br>
+> **Tamakamo:** *stops talking*
 
 ## Why Tamakamo
 

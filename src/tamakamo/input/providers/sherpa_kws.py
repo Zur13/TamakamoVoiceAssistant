@@ -34,6 +34,7 @@ import sherpa_onnx
 from tamakamo.contracts.descriptors import ProviderDescriptor, SettingSpec
 from tamakamo.contracts.errors import ProviderError
 from tamakamo.contracts.input import SAMPLE_RATE, Detection
+from tamakamo.input.providers import sherpa_runtime
 
 log = logging.getLogger(__name__)
 
@@ -120,6 +121,7 @@ class Spotter:
     """One keyword model with its continuous stream and its onset stream. Not thread-safe by itself."""
 
     def __init__(self, label: str, model_dir: Path, keywords_file: Path, tuning: SpotterTuning) -> None:
+        sherpa_runtime.require()
         self.label = label
         tokens = next(iter(sorted(model_dir.rglob("tokens.txt"))), None) if model_dir.is_dir() else None
         if tokens is None:

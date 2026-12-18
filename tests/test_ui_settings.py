@@ -336,3 +336,13 @@ def test_log_system_diagnostics_and_about(rig: Rig) -> None:
     assert response.getheader("Content-Disposition") == 'attachment; filename="diag.zip"'
     assert zipfile.ZipFile(io.BytesIO(data)).namelist() == ["versions.json"]
     assert rig.call("GET", "/api/about")[1] == {"app": {"name": "Tamakamo"}}
+
+
+def test_audio_page_echo_choice_for_the_output_in_use(rig: Rig) -> None:
+    body = rig.call("PUT", "/api/audio", {"echo_device": {"name": "Speakers (USB)", "choice": "off"}})[1]
+    assert rig.settings.get("audio.echo_devices") == {"Speakers (USB)": "off"} and "echo_device" in body
+    rig.call("PUT", "/api/audio", {"echo_device": {"name": "Speakers (USB)", "choice": "auto"}})
+    assert rig.settings.get("audio.echo_devices") == {}
+    for wrong in ({"name": "Unknown speaker", "choice": "off"}, {"name": "Speakers (USB)", "choice": "maybe"}, "off"):
+        assert rig.call("PUT", "/api/audio", {"echo_device": wrong})[0] == 400
+
